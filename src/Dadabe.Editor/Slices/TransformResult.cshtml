@@ -43,7 +43,7 @@ else
     }
 
     <div class="form-row" style="margin-top:0.75rem">
-        <form hx-post="/api/progressions/@Model.SourceSlug/transform/save" hx-target="#transform-output" hx-swap="innerHTML" class="form-row">
+        <form hx-post="@(Model.Target.ApiBase)/transform/save" hx-target="#transform-output" hx-swap="innerHTML" class="form-row">
             @foreach (var step in Model.Chain)
             {
                 <input type="hidden" name="type" value="@step.Type" />
@@ -53,8 +53,10 @@ else
             <wa-button type="submit" size="small" variant="brand">Save as new</wa-button>
         </form>
 
-        <form hx-post="/api/progressions/@Model.SourceSlug/transform/replace" hx-target="#transform-output" hx-swap="innerHTML"
-              hx-confirm="Replace this progression's chords with the transform result?">
+        <form hx-post="@(Model.Target.ApiBase)/transform/replace" hx-target="#transform-output" hx-swap="innerHTML"
+              hx-confirm="@(Model.Target.IsSection
+                  ? "Replace this section's chords with the transform result? Changed chords lose their pinned voicings."
+                  : "Replace this progression's chords with the transform result?")">
             @foreach (var step in Model.Chain)
             {
                 <input type="hidden" name="type" value="@step.Type" />

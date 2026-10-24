@@ -4,9 +4,13 @@
     // flags/categories) reused wherever a page needs to control voicing
     // search params — the /voicings form, the Predictions "click a chord to
     // see voicings" flow, and a song's "Fill unpinned" action. Each caller
-    // wraps one copy of this in a container with a unique id (`Model`) and
-    // points an `hx-include` at that id, so htmx serializes these named
-    // fields into the request without any bespoke JS.
+    // wraps one copy of this in a container with a unique id (`Model`).
+    // The /voicings form submits it natively (it's rendered inside that
+    // <form>, so FormData(form) picks it up). The other two callers aren't
+    // inside a form of their own, so they read this panel via
+    // window.collectVoicingOptions(Model) instead of hx-include — htmx's
+    // hx-include only reliably reflects live wa-checkbox/wa-input state when
+    // its target is a real <form>.
 }
 <div id="@Model">
     <div class="form-row">
@@ -15,12 +19,23 @@
         <wa-input label="Min strings" name="minStrings" type="number" value="3" min="2" max="6" style="flex:1"></wa-input>
         <wa-input label="Max strings" name="maxStrings" type="number" value="6" min="2" max="6" style="flex:1"></wa-input>
         <wa-input label="Min comfort %" name="minComfort" type="number" value="70" min="0" max="100" step="1" style="flex:1"></wa-input>
+        <wa-select label="Inversion" name="inversion" value="" style="flex:1"
+                title="Require the Nth chord tone in the bass, relative to the chord's own tone stack (0 = root). Cannot be combined with a slash chord.">
+            <wa-option value="">Any</wa-option>
+            <wa-option value="0">Root</wa-option>
+            <wa-option value="1">1st</wa-option>
+            <wa-option value="2">2nd</wa-option>
+            <wa-option value="3">3rd</wa-option>
+        </wa-select>
     </div>
     <div class="form-row" style="margin-top:0.5rem;align-items:center;gap:1.5rem">
         <wa-checkbox name="allowOpen" value="true" checked>Allow open strings</wa-checkbox>
         <wa-checkbox name="allowBarre" value="true" checked>Allow barre</wa-checkbox>
         <wa-checkbox name="allowThumb" value="true">Allow thumb</wa-checkbox>
         <wa-checkbox name="requireRoot" value="true" checked title="Most forms only require the 3rd/7th (or 3rd/5th) by default — uncheck this to allow voicings that omit the root.">Require root note</wa-checkbox>
+        <wa-checkbox name="requireAllTones" value="true" checked
+                onchange="window.onRequireAllTonesChange(this)"
+                title="Every chord tone must sound — excludes shell, drop, and any other voicing that omits a tone (e.g. the 5th). Implies the root is required too.">Require all tones</wa-checkbox>
     </div>
     <div style="margin-top:0.75rem">
         <p style="margin:0 0 0.25rem">Categories (uncheck to filter)</p>
@@ -34,3 +49,11 @@
         </div>
     </div>
 </div>
+<script>
+    // wa-checkbox may not be upgraded yet at initial page parse (its class
+    // registration can happen after this script runs) — setting .disabled
+    // pre-upgrade doesn't reliably stick, so wait for the upgrade first.
+    customElements.whenDefined('wa-checkbox').then(function () {
+        window.onRequireAllTonesChange(document.querySelector('#@Model wa-checkbox[name="requireAllTones"]'));
+    });
+</script>

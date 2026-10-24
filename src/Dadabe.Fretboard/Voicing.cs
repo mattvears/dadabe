@@ -113,6 +113,50 @@ public sealed record Voicing : IContentHashable
         }
     }
 
+    private string? LowestSoundedFunction => Sounded
+        .Where(p => p.SoundingPitch is not null)
+        .OrderBy(p => p.SoundingPitch!.Value.Midi)
+        .FirstOrDefault()
+        ?.Function;
+
+    /// <summary>
+    /// Ordinal into <see cref="ChordSpec.NaturalToneOrder"/> of the function sounding
+    /// in the bass: 0 = root position, 1 = first inversion, 2 = second, 3 = third. Null
+    /// when there is no sounded bass (all muted) or the bass is a foreign slash tone
+    /// (<see cref="ChordSpec.BassFunction"/>) rather than a member of the chord's own
+    /// stack — that case is reported via <see cref="InversionLabel"/> instead (D58).
+    /// </summary>
+    public int? Inversion
+    {
+        get
+        {
+            var bassFn = LowestSoundedFunction;
+            if (bassFn is null || bassFn == ChordSpec.BassFunction) { return null; }
+            var order = ChordSpec.NaturalToneOrder;
+            for (var i = 0; i < order.Length; i++)
+            {
+                if (order[i].Function == bassFn) { return i; }
+            }
+            return null; // bass function not in the natural stack at all (shouldn't happen)
+        }
+    }
+
+    private static readonly string[] OrdinalNames =
+        ["root position", "1st inversion", "2nd inversion", "3rd inversion", "4th inversion", "5th inversion"];
+
+    /// <summary>Human-readable form of <see cref="Inversion"/> for display (D58).</summary>
+    public string InversionLabel
+    {
+        get
+        {
+            var bassFn = LowestSoundedFunction;
+            if (bassFn is null) { return "—"; }
+            if (bassFn == ChordSpec.BassFunction) { return $"slash ({BassNote})"; }
+            var inv = Inversion;
+            return inv is { } i && i < OrdinalNames.Length ? OrdinalNames[i] : $"inversion {inv}";
+        }
+    }
+
     public ContentHash ContentHash
     {
         get
@@ -259,6 +303,53 @@ public sealed record Voicing : IContentHashable
     /// <summary>Scale applied to the abduction exponential before it is added to the comfort deduction.</summary>
     private const double AbductionScale = 0.02;
 
+    /// <summary>Cost per finger an anatomically adjacent finger pair has to straddle (Rule 5).</summary>
+    private const double StraddlePerFinger = 0.08;
+
+    private static readonly (Finger Low, Finger High)[] AdjacentFingerPairs =
+    {
+        (Fretboard.Finger.Index, Fretboard.Finger.Middle),
+        (Fretboard.Finger.Middle, Fretboard.Finger.Ring),
+        (Fretboard.Finger.Ring, Fretboard.Finger.Pinky),
+    };
+
+    /// <summary>
+    /// Rule 5 — Straddle (D60). Anatomically adjacent fingers
+    /// (index/middle, middle/ring, ring/pinky) have little lateral
+    /// independence. When another fretted finger sits on a string
+    /// <em>between</em> such a pair and is pinned <em>behind</em> both of
+    /// them (closer to the nut), the pair has to splay apart sideways around
+    /// that finger's knuckle — e.g. <c>[7 5 6 7 0 x]</c>, where ring and pinky
+    /// at fret 7 sit three strings apart around the index and middle. A
+    /// finger between the pair that is level with or ahead of either one
+    /// isn't straddled (the E-shape barre's pinky beside its ring, the
+    /// middle tucked behind both), so ordinary open and barre shapes are
+    /// unaffected. Barring fingers are skipped: a flat barre lies under
+    /// everything rather than between anything.
+    /// </summary>
+    private static double StraddlePenalty(ImmutableArray<FingerAssignment> assignments)
+    {
+        if (assignments.IsDefaultOrEmpty) { return 0.0; }
+
+        var single = assignments
+            .Where(a => a.Finger is not null and not Fretboard.Finger.Thumb && a.Fret > 0)
+            .GroupBy(a => a.Finger!.Value)
+            .Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var straddled = 0;
+        foreach (var (low, high) in AdjacentFingerPairs)
+        {
+            if (!single.TryGetValue(low, out var a) || !single.TryGetValue(high, out var b)) { continue; }
+            var minString = Math.Min(a.String, b.String);
+            var maxString = Math.Max(a.String, b.String);
+            var front = Math.Min(a.Fret, b.Fret);
+            straddled += single.Values.Count(o =>
+                o.String > minString && o.String < maxString && o.Fret < front);
+        }
+        return StraddlePerFinger * straddled;
+    }
+
     /// <summary>
     /// Rule 1 — Natural Cascade vs. Reverse Stretch (hand-angle penalty).
     /// Baseline: the index finger sits toward the nut/bass side of a shape
@@ -270,12 +361,22 @@ public sealed record Voicing : IContentHashable
     /// inner finger's joint upright. Penalty scales with how many frets the
     /// index has to reach past the inner finger, capped so one extreme
     /// outlier can't zero out an otherwise fine voicing on its own.
+    /// <para>
+    /// A barring index lies flat across every string it covers, so its
+    /// position for this rule is the barre's treble-most string: only an
+    /// inner finger on the treble side of the <em>whole</em> barre is a
+    /// reverse stretch. (Taking the barre's bass end instead charged every
+    /// E-shape barre for its middle/ring sitting "treble of" the index —
+    /// D60.)
+    /// </para>
     /// </summary>
     private static double HandAnglePenalty(ImmutableArray<FingerAssignment> assignments)
     {
         if (assignments.IsDefaultOrEmpty) { return 0.0; }
 
-        var index = assignments.FirstOrDefault(a => a.Finger == Fretboard.Finger.Index);
+        var index = assignments
+            .Where(a => a.Finger == Fretboard.Finger.Index)
+            .MaxBy(a => a.String);
         if (index is null) { return 0.0; }
 
         var total = 0.0;
@@ -388,7 +489,8 @@ public sealed record Voicing : IContentHashable
     /// v0.1 comfort score (D15 / design.md §7 step 8), extended with four
     /// hand-biomechanics penalties (v0.5.3): reverse-stretch hand angle,
     /// middle/ring tendon interdependence, inner-string arch, and lateral
-    /// abduction across skipped strings. Reported, not used for ordering —
+    /// abduction across skipped strings, plus adjacent-finger straddle (v0.6.1,
+    /// D60). Reported, not used for ordering —
     /// emission order is deterministic per D5.
     /// </summary>
     /// <param name="interiorMutedStrings">
@@ -397,7 +499,7 @@ public sealed record Voicing : IContentHashable
     /// deliberately: an unstruck string is free.
     /// </param>
     /// <param name="assignments">
-    /// Finger-to-string/fret assignments driving Rules 1, 2, and 4. Defaults
+    /// Finger-to-string/fret assignments driving Rules 1, 2, 4, and 5. Defaults
     /// to empty (no penalty) for callers that only have the scalar summary.
     /// </param>
     /// <param name="orderedPositions">
@@ -430,7 +532,8 @@ public sealed record Voicing : IContentHashable
             - HandAnglePenalty(assignments)
             - TendonInterdependencePenalty(assignments)
             - ArchPenalty(orderedPositions, span, maxSpan)
-            - AbductionPenalty(assignments);
+            - AbductionPenalty(assignments)
+            - StraddlePenalty(assignments);
         return Math.Clamp(raw, 0.0, 1.0);
     }
 }

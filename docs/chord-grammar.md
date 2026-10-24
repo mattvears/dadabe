@@ -82,3 +82,16 @@ Worked example — the chord that prompted this: **E13** (`E, G#, B, D, F#, A, C
 3, 5, b7, 9, 11, 13, with only 3/b7/13 *required*, so a practical guitar voicing dropping 5,
 9, and 11 was already valid) and **E13sus** / **E13sus4** (same, with the 3 displaced by a
 4: `E, B, D, F#, C#, A` as the tone set, `4/b7/13` required).
+
+## Relative chord inversions are not grammar (D58)
+
+Asking for "the first inversion" (`Cmaj7`'s 3rd in the bass) is deliberately **not** a symbol
+notation — no `Cmaj7^1` was added alongside this document's forms and modifiers. Slash-chord
+syntax (`C/E`) already occupies "say what's in the bass"; a second notation for the same slot
+would only invite ambiguity (`Cmaj7/E^1`) for no real gain, and a chord played in first
+inversion is still the same chord — the inversion is a fact about a *voicing* found for it, not
+a property of the symbol. It's expressed instead as a `SearchParams` field
+(`RequireInversion`), resolved relative to the chord's own tone stack via
+`ChordSpec.NaturalToneOrder`, with the result always labeled on `Voicing.Inversion`/
+`InversionLabel` regardless of whether one was requested. See `docs/v0.6.1/design.md` §1 for
+the full design.

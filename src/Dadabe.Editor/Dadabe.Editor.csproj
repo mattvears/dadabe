@@ -8,6 +8,12 @@
     <NoWarn>$(NoWarn);CA1859;CA1720</NoWarn>
   </PropertyGroup>
 
+  <!-- data/ is seed content: copied next to the binary and copied once into the
+       per-user DataRoot on first run (DataStore.SeedIfMissing). Never written at runtime. -->
+  <ItemGroup>
+    <Content Update="data\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Dadabe.Editor.Tests" />
   </ItemGroup>

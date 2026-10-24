@@ -43,6 +43,25 @@ public static class VoicingRoutes
             var minComfort = minComfortPct / 100.0;
 
             var spec = expander.Expand(symbol);
+
+            if (searchParams.RequireInversion is { } reqInv)
+            {
+                if (spec.Bass is not null)
+                {
+                    return Results.RazorSlice<VoicingFragment, VoicingFragmentModel>(
+                        new VoicingFragmentModel(chord, tuning, [],
+                            "Inversion cannot be combined with a slash-chord bass — they are two different ways " +
+                            "of pinning what's in the bass; drop one."));
+                }
+                if (reqInv < 0 || reqInv >= spec.NaturalToneOrder.Length)
+                {
+                    return Results.RazorSlice<VoicingFragment, VoicingFragmentModel>(
+                        new VoicingFragmentModel(chord, tuning, [],
+                            $"Inversion {reqInv} is out of range for '{chord}': it has " +
+                            $"{spec.NaturalToneOrder.Length} invertible tone(s) (0..{spec.NaturalToneOrder.Length - 1})."));
+                }
+            }
+
             var set = VoicingSearch.Search(spec, resolvedTuning, HandModel.Default,
                 searchParams, catalogs.VoicingCategories);
 
@@ -57,7 +76,7 @@ public static class VoicingRoutes
                     var ascii = "[" + string.Join(" ", v.Positions.OrderBy(p => p.String).Select(p =>
                         p.Muted ? "x" : p.Open ? "0" : p.Fret!.Value.ToString(
                             System.Globalization.CultureInfo.InvariantCulture))) + "]";
-                    return new VoicingFragmentRow(ascii, v.Structure, (int)Math.Round(v.Comfort * 100));
+                    return new VoicingFragmentRow(ascii, v.Structure, (int)Math.Round(v.Comfort * 100), v.InversionLabel);
                 })
                 .ToList();
 
@@ -65,7 +84,7 @@ public static class VoicingRoutes
                 new VoicingFragmentModel(chord, resolvedTuning.Name, rows, null));
         });
 
-        app.MapGet("/voicings", ([FromServices] Catalogs catalogs, [FromServices] TuningService tunings) =>
+        app.MapGet("/voicings", ([FromServices] Catalogs catalogs, [FromServices] TuningService tunings, [FromQuery] string? chord) =>
         {
             var embeddedNames = catalogs.Tunings.All
                 .OrderBy(t => t.Name, StringComparer.Ordinal)
@@ -73,7 +92,7 @@ public static class VoicingRoutes
                 .ToList();
 
             return Results.RazorSlice<VoicingsIndex, VoicingsIndexModel>(
-                new VoicingsIndexModel(embeddedNames, tunings.ListAll()));
+                new VoicingsIndexModel(embeddedNames, tunings.ListAll(), chord));
         });
 
         app.MapPost("/api/voicings/run", async (
@@ -117,6 +136,25 @@ public static class VoicingRoutes
             }
 
             var spec = expander.Expand(symbol);
+
+            if (searchParams.RequireInversion is { } reqInv)
+            {
+                if (spec.Bass is not null)
+                {
+                    return Results.RazorSlice<VoicingsResult, VoicingResultModel>(
+                        VoicingResultModel.FromError(chord, tuningLabel,
+                            "Inversion cannot be combined with a slash-chord bass — they are two different ways " +
+                            "of pinning what's in the bass; drop one."));
+                }
+                if (reqInv < 0 || reqInv >= spec.NaturalToneOrder.Length)
+                {
+                    return Results.RazorSlice<VoicingsResult, VoicingResultModel>(
+                        VoicingResultModel.FromError(chord, tuningLabel,
+                            $"Inversion {reqInv} is out of range for '{chord}': it has " +
+                            $"{spec.NaturalToneOrder.Length} invertible tone(s) (0..{spec.NaturalToneOrder.Length - 1})."));
+                }
+            }
+
             var set = VoicingSearch.Search(spec, resolvedTuning, HandModel.Default, searchParams, catalogs.VoicingCategories);
 
             var voicings = set.Voicings;
@@ -142,7 +180,8 @@ public static class VoicingRoutes
                         AsciiNotation: BuildAsciiNotation(diagram.Strings),
                         Notes: notes,
                         Intervals: intervals,
-                        Diagram: diagram);
+                        Diagram: diagram,
+                        InversionLabel: v.InversionLabel);
                 })
                 .ToList();
 
@@ -153,7 +192,10 @@ public static class VoicingRoutes
             var notice = spec.Bass is { } bass && set.Voicings.IsEmpty
                 ? $"No playable voicing on {resolvedTuning.Name} places {bass} in the bass. "
                   + "Try widening the search, or drop the slash bass."
-                : null;
+                : searchParams.RequireInversion is { } inv && set.Voicings.IsEmpty
+                    ? $"No playable voicing on {resolvedTuning.Name} has inversion {inv} of '{chord}' in the bass. "
+                      + "Try a different inversion, or widen the search."
+                    : null;
 
             return Results.RazorSlice<VoicingsResult, VoicingResultModel>(
                 new VoicingResultModel(chord, tuningLabel, total, rows, nextChords, null, notice, tuning));
@@ -195,6 +237,10 @@ public static class VoicingRoutes
         var allowBarre = get("allowBarre").Contains("true");
         var allowThumb = get("allowThumb").Contains("true");
         var requireRoot = get("requireRoot").Contains("true");
+        var requireAllTones = get("requireAllTones").Contains("true");
+        // Empty string (the "Any" option) means unset, matching how a request that
+        // never mentions inversion at all behaves (D58).
+        var requireInversion = int.TryParse(get("inversion"), out var inv) ? inv : (int?)null;
 
         var checkedCats = AllCategories
             .Where(cat => get("cat_" + cat.Replace("-", "")).Contains(cat))
@@ -204,7 +250,7 @@ public static class VoicingRoutes
             ? ImmutableArray<string>.Empty
             : checkedCats;
 
-        return new SearchParams(frets, span, minStr, maxStr, allowOpen, allowBarre, allowThumb, categories, requireRoot);
+        return new SearchParams(frets, span, minStr, maxStr, allowOpen, allowBarre, allowThumb, categories, requireRoot, requireAllTones, requireInversion);
     }
 
     private static Dadabe.Core.Tuning ResolveTuning(Catalogs catalogs, string nameOrSpec, string displayName)

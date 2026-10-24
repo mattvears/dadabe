@@ -1,5 +1,8 @@
+using Dadabe.Core.Chord;
 using Dadabe.Editor.Services;
 using Dadabe.Editor.Slices;
+using Dadabe.Fretboard;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Dadabe.Editor.Routes;
 
@@ -21,6 +24,43 @@ public static class ProgressionRoutes
                 ? Results.NotFound()
                 : Results.RazorSlice<ProgressionsForm, ProgressionModel?>(model);
         });
+
+        app.MapGet("/progressions/{slug}/plr", (string slug, ProgressionService svc, [FromServices] ChordParser parser) =>
+        {
+            var model = svc.Get(slug);
+            return model is null
+                ? Results.NotFound()
+                : Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(model, parser));
+        });
+
+        app.MapGet("/progressions/{slug}/modes", (string slug, string? key, ProgressionService svc, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
+        {
+            var model = svc.Get(slug);
+            return model is null
+                ? Results.NotFound()
+                : Results.RazorSlice<ModalGridPage, ModalGridPageModel>(ModalGridBuilder.Build(model, parser, catalogs.ChordGrammar, key));
+        });
+
+        app.MapGet("/progressions/{slug}/tonnetz", (string slug, ProgressionService svc, [FromServices] ChordParser parser) =>
+        {
+            var model = svc.Get(slug);
+            return model is null
+                ? Results.NotFound()
+                : Results.RazorSlice<Tonnetz, TonnetzModel>(TonnetzBuilder.Build(model, parser));
+        });
+
+        // The same three views over a song section's chords, without saving it as a progression.
+        app.MapGet("/songs/{slug}/sections/{id}/plr", (string slug, string id, SongService songs, [FromServices] ChordParser parser) =>
+            SectionView(songs, slug, id, (p, target) =>
+                Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(p, parser, target))));
+
+        app.MapGet("/songs/{slug}/sections/{id}/modes", (string slug, string id, string? key, SongService songs, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
+            SectionView(songs, slug, id, (p, target) =>
+                Results.RazorSlice<ModalGridPage, ModalGridPageModel>(ModalGridBuilder.Build(p, parser, catalogs.ChordGrammar, key, target))));
+
+        app.MapGet("/songs/{slug}/sections/{id}/tonnetz", (string slug, string id, SongService songs, [FromServices] ChordParser parser) =>
+            SectionView(songs, slug, id, (p, target) =>
+                Results.RazorSlice<Tonnetz, TonnetzModel>(TonnetzBuilder.Build(p, parser, target))));
 
         app.MapPost("/api/progressions", async (HttpRequest req, ProgressionService svc) =>
         {
@@ -56,5 +96,13 @@ public static class ProgressionRoutes
             svc.Delete(slug);
             return Results.Ok();
         });
+    }
+
+    private static IResult SectionView(SongService songs, string slug, string id, Func<ProgressionModel, ProgressionViewTarget, IResult> render)
+    {
+        var (song, section) = songs.FindSection(slug, id);
+        return song is null || section is null
+            ? Results.NotFound()
+            : render(SongService.SectionAsProgression(song, section), ProgressionViewTarget.ForSection(slug, id, song.Name));
     }
 }

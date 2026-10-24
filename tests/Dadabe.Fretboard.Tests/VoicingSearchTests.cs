@@ -275,4 +275,36 @@ public class VoicingSearchTests
         var strict = SearchIn("F5", p: SearchParams.Default with { RequireRoot = true });
         strict.Voicings.Length.Should().Be(normal.Voicings.Length);
     }
+
+    // ---- RequireAllTones ----
+
+    private static bool HasEveryTone(Voicing v) =>
+        v.ChordSpec.Tones
+            .Where(t => t.Function != ChordSpec.BassFunction)
+            .All(t => v.Positions.Any(p => !p.Muted && p.Function == t.Function));
+
+    [Fact]
+    public void By_default_voicings_omitting_a_tone_are_returned_for_m7()
+    {
+        // m7's `required` list is ["b3", "b7"] — root and 5th are not required,
+        // so the default floor allows a voicing to omit either.
+        var set = SearchIn("Fm7");
+        set.Voicings.Should().Contain(v => !HasEveryTone(v), "the default floor allows tones to be omitted");
+    }
+
+    [Fact]
+    public void RequireAllTones_excludes_every_voicing_missing_a_tone()
+    {
+        var strict = SearchIn("Fm7", p: SearchParams.Default with { RequireAllTones = true });
+        strict.Voicings.Should().NotBeEmpty();
+        strict.Voicings.Should().OnlyContain(v => HasEveryTone(v));
+    }
+
+    [Fact]
+    public void RequireAllTones_is_a_no_op_for_the_power_chord_form_which_already_requires_every_tone()
+    {
+        var normal = SearchIn("F5");
+        var strict = SearchIn("F5", p: SearchParams.Default with { RequireAllTones = true });
+        strict.Voicings.Length.Should().Be(normal.Voicings.Length);
+    }
 }

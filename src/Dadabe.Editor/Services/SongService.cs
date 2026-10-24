@@ -5,6 +5,7 @@ namespace Dadabe.Editor.Services;
 /// <param name="Tuning">Catalog name or comma spec (D38). Null before the user has set one.</param>
 /// <param name="Key">User override; key inference is display-only (D39).</param>
 /// <param name="Hand">Song-level hand constraints (D42). Null fields fall back to <c>HandModel.Default</c>.</param>
+/// <param name="BeatsPerBar">Metre for showing slot durations as bars; null means <see cref="DefaultBeatsPerBar"/>.</param>
 public sealed record SongModel(
     [property: JsonPropertyName("slug")] string Slug,
     [property: JsonPropertyName("name")] string Name,
@@ -12,7 +13,45 @@ public sealed record SongModel(
     [property: JsonPropertyName("key")] string? Key,
     [property: JsonPropertyName("tempo")] int? Tempo,
     [property: JsonPropertyName("hand")] SongHand? Hand,
-    [property: JsonPropertyName("sections")] List<SongSection> Sections) : ISlugged;
+    [property: JsonPropertyName("sections")] List<SongSection> Sections,
+    [property: JsonPropertyName("beatsPerBar")] int? BeatsPerBar = null) : ISlugged
+{
+    public const int DefaultBeatsPerBar = 4;
+
+    [JsonIgnore]
+    public int EffectiveBeatsPerBar => BeatsPerBar is > 0 ? BeatsPerBar.Value : DefaultBeatsPerBar;
+
+    /// <summary>"2 bars" when the beats fill whole bars of this song's metre, otherwise "6 beats".</summary>
+    public string DurationLabel(int beats) =>
+        beats % EffectiveBeatsPerBar == 0
+            ? Plural(beats / EffectiveBeatsPerBar, "bar")
+            : Plural(beats, "beat");
+
+    private static string Plural(int n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
+
+    /// <summary>
+    /// Migrates slots saved before durations were in beats: a legacy
+    /// <c>bars</c> value becomes <c>bars × beatsPerBar</c> beats (a slot
+    /// with neither gets one bar). Mutates in place; the legacy field is
+    /// dropped so the next save writes only <c>beats</c>.
+    /// </summary>
+    public SongModel Normalized()
+    {
+        foreach (var section in Sections)
+        {
+            for (var i = 0; i < section.Slots.Count; i++)
+            {
+                var slot = section.Slots[i];
+                if (slot.Beats <= 0 || slot.LegacyBars is not null)
+                {
+                    var beats = slot.Beats > 0 ? slot.Beats : Math.Max(1, slot.LegacyBars ?? 1) * EffectiveBeatsPerBar;
+                    section.Slots[i] = slot with { Beats = beats, LegacyBars = null };
+                }
+            }
+        }
+        return this;
+    }
+}
 
 public sealed record SongSection(
     [property: JsonPropertyName("id")] string Id,
@@ -20,11 +59,14 @@ public sealed record SongSection(
     [property: JsonPropertyName("slots")] List<SongSlot> Slots);
 
 /// <param name="Voicing">Pinned shape, or null for a chord whose fingering is unchosen.</param>
+/// <param name="Beats">Duration in beats (≥ 1) — finer than whole bars, so a two-beat chord in 4/4 is representable.</param>
+/// <param name="LegacyBars">Read-only: the pre-beats <c>bars</c> field, migrated by <see cref="SongModel.Normalized"/> and never written back.</param>
 public sealed record SongSlot(
     [property: JsonPropertyName("symbol")] string Symbol,
-    [property: JsonPropertyName("bars")] int Bars,
+    [property: JsonPropertyName("beats")] int Beats,
     [property: JsonPropertyName("voicing")] PinnedVoicing? Voicing,
-    [property: JsonPropertyName("pinnedUnder")] PinProvenance? PinnedUnder);
+    [property: JsonPropertyName("pinnedUnder")] PinProvenance? PinnedUnder,
+    [property: JsonPropertyName("bars")] int? LegacyBars = null);
 
 /// <summary>
 /// Positions, not a search-result index — result ordering is not stable
@@ -50,7 +92,8 @@ public sealed record SongHand(
     [property: JsonPropertyName("allowBarre")] bool? AllowBarre,
     [property: JsonPropertyName("allowThumb")] bool? AllowThumb,
     [property: JsonPropertyName("categories")] List<string>? Categories,
-    [property: JsonPropertyName("requireRoot")] bool? RequireRoot = null);
+    [property: JsonPropertyName("requireRoot")] bool? RequireRoot = null,
+    [property: JsonPropertyName("requireAllTones")] bool? RequireAllTones = null);
 
 /// <summary>
 /// Records the conditions a pin was scored under (D43). Positions stay
@@ -66,33 +109,46 @@ public sealed record PinProvenance(
 public sealed class SongService(DataStore store)
 {
     public IReadOnlyList<SongModel> ListAll() =>
-        store.LoadAll<SongModel>(store.SongsDir);
+        store.LoadAll<SongModel>(store.SongsDir).Select(s => s.Normalized()).ToList();
 
     public SongModel? Get(string slug) =>
-        store.Load<SongModel>(store.SongsDir, slug);
+        store.Load<SongModel>(store.SongsDir, slug)?.Normalized();
 
-    public (bool ok, string error) Create(string name, string? tuning, string? key, int? tempo)
+    public (bool ok, string error) Create(string name, string? tuning, string? key, int? tempo, int? beatsPerBar = null)
     {
         var slug = DataStore.ToSlug(name);
         if (string.IsNullOrEmpty(slug)) return (false, "Name is required.");
         if (store.Exists(store.SongsDir, slug))
             return (false, $"A song named '{name}' already exists.");
-        store.Save(store.SongsDir, slug, new SongModel(slug, name, tuning, key, tempo, Hand: null, Sections: []));
+        store.Save(store.SongsDir, slug, new SongModel(slug, name, tuning, key, tempo, Hand: null, Sections: [], BeatsPerBar: beatsPerBar));
         return (true, string.Empty);
     }
 
-    public (bool ok, string error) Update(string slug, string name, string? tuning, string? key, int? tempo, SongHand? hand)
+    /// <remarks>
+    /// Slot durations are stored in beats, so changing <paramref name="beatsPerBar"/>
+    /// re-bars the song (eight beats is two bars of 4/4 or about 2.7 of 3/4)
+    /// without changing how long any chord lasts.
+    /// </remarks>
+    public (bool ok, string error) Update(string slug, string name, string? tuning, string? key, int? tempo, SongHand? hand, int? beatsPerBar = null)
     {
         var existing = Get(slug);
         if (existing is null) return (false, "Not found.");
-        store.Save(store.SongsDir, slug, existing with { Name = name, Tuning = tuning, Key = key, Tempo = tempo, Hand = hand });
+        store.Save(store.SongsDir, slug, existing with
+        {
+            Name = name,
+            Tuning = tuning,
+            Key = key,
+            Tempo = tempo,
+            Hand = hand,
+            BeatsPerBar = beatsPerBar ?? existing.BeatsPerBar,
+        });
         return (true, string.Empty);
     }
 
     public bool Delete(string slug) => store.Delete(store.SongsDir, slug);
 
     /// <summary>Writes an imported song as-is (§12 export/import) — overwrites on slug collision.</summary>
-    public void SaveImported(SongModel song) => store.Save(store.SongsDir, song.Slug, song);
+    public void SaveImported(SongModel song) => store.Save(store.SongsDir, song.Slug, song.Normalized());
 
     public (bool ok, string error, SongSection? section) AddSection(string slug, string name)
     {
@@ -121,13 +177,13 @@ public sealed class SongService(DataStore store)
     /// chart into a section") — same whitespace-split path the voice-lead
     /// form uses.
     /// </summary>
-    public (bool ok, string error) AppendSlots(string slug, string sectionId, IEnumerable<string> symbols, int barsPerSlot = 1)
+    public (bool ok, string error) AppendSlots(string slug, string sectionId, IEnumerable<string> symbols, int? beatsPerSlot = null)
     {
         var (song, section) = FindSection(slug, sectionId);
         if (song is null || section is null) return (false, "Song or section not found.");
         foreach (var symbol in symbols)
         {
-            section.Slots.Add(new SongSlot(symbol, barsPerSlot, Voicing: null, PinnedUnder: null));
+            section.Slots.Add(new SongSlot(symbol, beatsPerSlot ?? song.EffectiveBeatsPerBar, Voicing: null, PinnedUnder: null));
         }
         store.Save(store.SongsDir, slug, song);
         return (true, string.Empty);
@@ -141,7 +197,7 @@ public sealed class SongService(DataStore store)
     /// user swaps a shape they have changed their mind about.
     /// </summary>
     public (bool ok, string error) PinSlot(
-        string slug, string sectionId, string symbol, int bars,
+        string slug, string sectionId, string symbol, int? beats,
         PinnedVoicing voicing, PinProvenance provenance, int? slotIndex = null)
     {
         var (song, section) = FindSection(slug, sectionId);
@@ -161,10 +217,36 @@ public sealed class SongService(DataStore store)
             }
             else
             {
-                section.Slots.Add(new SongSlot(symbol, bars, voicing, provenance));
+                section.Slots.Add(new SongSlot(symbol, beats ?? song.EffectiveBeatsPerBar, voicing, provenance));
             }
         }
 
+        store.Save(store.SongsDir, slug, song);
+        return (true, string.Empty);
+    }
+
+    /// <summary>
+    /// Clears a slot's pinned voicing while keeping the chord symbol/beats in place
+    /// (the chord stays in the section, only the specific voicing choice is removed).
+    /// </summary>
+    public (bool ok, string error) UnpinSlot(string slug, string sectionId, int slotIndex)
+    {
+        var (song, section) = FindSection(slug, sectionId);
+        if (song is null || section is null) return (false, "Song or section not found.");
+        if (slotIndex < 0 || slotIndex >= section.Slots.Count) return (false, "Slot index out of range.");
+        section.Slots[slotIndex] = section.Slots[slotIndex] with { Voicing = null, PinnedUnder = null };
+        store.Save(store.SongsDir, slug, song);
+        return (true, string.Empty);
+    }
+
+    /// <summary>Changes a slot's length; the chord and any pinned voicing are untouched.</summary>
+    public (bool ok, string error) SetSlotBeats(string slug, string sectionId, int slotIndex, int beats)
+    {
+        if (beats < 1) return (false, "Length must be at least 1 beat.");
+        var (song, section) = FindSection(slug, sectionId);
+        if (song is null || section is null) return (false, "Song or section not found.");
+        if (slotIndex < 0 || slotIndex >= section.Slots.Count) return (false, "Slot index out of range.");
+        section.Slots[slotIndex] = section.Slots[slotIndex] with { Beats = beats };
         store.Save(store.SongsDir, slug, song);
         return (true, string.Empty);
     }
@@ -189,6 +271,35 @@ public sealed class SongService(DataStore store)
         store.Save(store.SongsDir, slug, song);
         return (true, string.Empty);
     }
+
+    /// <summary>
+    /// Rewrites a section's chords from a transform result. Each slot keeps its
+    /// length, and keeps its pinned voicing only when its chord is unchanged — a
+    /// pin is a shape for one specific chord. Slots past the end of
+    /// <paramref name="chords"/> are dropped; extra chords get one bar each.
+    /// </summary>
+    public (bool ok, string error) ReplaceSectionChords(string slug, string sectionId, IReadOnlyList<string> chords)
+    {
+        var (song, section) = FindSection(slug, sectionId);
+        if (song is null || section is null) return (false, "Song or section not found.");
+        var slots = chords.Select((symbol, i) =>
+        {
+            if (i >= section.Slots.Count) return new SongSlot(symbol, song.EffectiveBeatsPerBar, Voicing: null, PinnedUnder: null);
+            var old = section.Slots[i];
+            return old.Symbol == symbol ? old : old with { Symbol = symbol, Voicing = null, PinnedUnder = null };
+        }).ToList();
+        section.Slots.Clear();
+        section.Slots.AddRange(slots);
+        store.Save(store.SongsDir, slug, song);
+        return (true, string.Empty);
+    }
+
+    /// <summary>
+    /// A section's chords as a transient, never-saved progression, so the
+    /// progression views and transform panel can run on it in place.
+    /// </summary>
+    public static ProgressionModel SectionAsProgression(SongModel song, SongSection section) =>
+        new(section.Id, $"{song.Name} — {section.Name}", section.Slots.Select(s => s.Symbol).ToList(), song.Tempo);
 
     public (SongModel? Song, SongSection? Section) FindSection(string slug, string sectionId)
     {

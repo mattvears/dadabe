@@ -38,6 +38,7 @@ public static class SongHandResolver
             AllowBarre: hand.AllowBarre ?? d.AllowBarre,
             AllowThumb: hand.AllowThumb ?? d.AllowThumb,
             Categories: hand.Categories is { Count: > 0 } cats ? [.. cats] : d.Categories,
-            RequireRoot: hand.RequireRoot ?? d.RequireRoot);
+            RequireRoot: hand.RequireRoot ?? d.RequireRoot,
+            RequireAllTones: hand.RequireAllTones ?? d.RequireAllTones);
     }
 }

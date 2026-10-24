@@ -202,20 +202,26 @@ public sealed class PlrTransform : ITransformation
                 continue;
             }
 
-            var isMajor = chord.Quality is "maj" or "";
-            if (op == "P")
-            {
-                results.Add(chord with { Quality = isMajor ? "m" : "" });
-                continue;
-            }
-
-            var (majorToMinor, minorToMajor) = Motions[op];
-            var interval = isMajor ? majorToMinor : minorToMajor;
-            var newRoot = chord.Root.Transpose(interval, out var spellingNote);
+            results.Add(Step(chord, op, out var spellingNote));
             if (spellingNote is not null) { notes.Add(new TransformNote(i, "respelled", spellingNote)); }
-            results.Add(chord with { Root = newRoot, Quality = isMajor ? "m" : "" });
         }
 
         return new TransformResult(results.Select(c => c.ToSymbol()).ToArray(), notes, Invertible: true);
+    }
+
+    /// <summary>
+    /// One P, L or R on a bare major/minor triad, spelling the new root from
+    /// the old one's letter. Shared with <see cref="NeoRiemannian"/> so the
+    /// triads it names along a path are spelled the way this transform would.
+    /// </summary>
+    internal static ChordSymbol Step(ChordSymbol chord, string op, out string? spellingNote)
+    {
+        spellingNote = null;
+        var isMajor = chord.Quality is "maj" or "";
+        if (op == "P") { return chord with { Quality = isMajor ? "m" : "" }; }
+
+        var (majorToMinor, minorToMajor) = Motions[op];
+        var newRoot = chord.Root.Transpose(isMajor ? majorToMinor : minorToMajor, out spellingNote);
+        return chord with { Root = newRoot, Quality = isMajor ? "m" : "" };
     }
 }

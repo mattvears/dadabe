@@ -15,8 +15,61 @@ public sealed class DataStore
 
     public DataStore(IConfiguration config)
     {
-        Root = config["DataRoot"] ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
+        var configured = config["DataRoot"];
+        Root = configured ?? DefaultRoot;
+
+        // Only the default per-user location is seeded: an explicit DataRoot (tests,
+        // scratch runs) means the caller owns its contents.
+        if (configured is null)
+            SeedIfMissing(SeedRoot, Root);
+
         EnsureDirectories();
+    }
+
+    /// <summary>
+    /// Per-user data directory, outside the repo: <c>%LOCALAPPDATA%\Dadabe\data</c> on
+    /// Windows, <c>~/.local/share/Dadabe/data</c> on Linux, and
+    /// <c>~/Library/Application Support/Dadabe/data</c> on macOS.
+    /// </summary>
+    public static string DefaultRoot => Path.Combine(
+        System.Environment.GetFolderPath(
+            System.Environment.SpecialFolder.LocalApplicationData,
+            System.Environment.SpecialFolderOption.Create),
+        "Dadabe", "data");
+
+    /// <summary>The repo's tracked <c>data/</c> tree, copied next to the binary at build time.</summary>
+    public static string SeedRoot => Path.Combine(AppContext.BaseDirectory, "data");
+
+    /// <summary>
+    /// Copies every JSON file under <paramref name="seedDir"/> into <paramref name="root"/>
+    /// if <paramref name="root"/> doesn't exist yet. Runs once: after that the user's
+    /// edits and deletions are theirs, and later seed changes don't overwrite them.
+    /// Staged through a sibling temp dir so an interrupted copy never leaves a half-seeded root.
+    /// </summary>
+    internal static void SeedIfMissing(string seedDir, string root)
+    {
+        if (Directory.Exists(root) || !Directory.Exists(seedDir))
+            return;
+
+        var parent = Path.GetDirectoryName(Path.GetFullPath(root))!;
+        Directory.CreateDirectory(parent);
+        var staging = Path.Combine(parent, ".seed-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(seedDir, "*.json", SearchOption.AllDirectories))
+            {
+                var dest = Path.Combine(staging, Path.GetRelativePath(seedDir, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(file, dest);
+            }
+            Directory.CreateDirectory(staging);
+            Directory.Move(staging, root);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
     }
 
     private void EnsureDirectories()

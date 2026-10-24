@@ -36,6 +36,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0.4rem 0.6rem; text-align: left; border-bottom: 1px solid #e5e7eb; }
 th { font-weight: 600; font-size: 0.8rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.03em; }
 td.no-wrap { white-space: nowrap; width: 1%; }
+.slot-beats-form { display: flex; align-items: center; gap: 0.4rem; }
 
 /* ── help panels ── */
 .help-panel { margin-bottom: 1.25rem; }
@@ -219,3 +220,108 @@ code { font-family: ui-monospace, monospace; background: #f3f4f6; padding: 1px 5
 }
 .wa-dark .form-hint { color: var(--wa-color-neutral-400, #9ca3af); }
 .wa-dark .prob-pct { color: var(--wa-color-neutral-400, #9ca3af); }
+
+/* ── PLR graph (progressions → PLR button) ── */
+.plr-graph { overflow-x: auto; }
+.plr-graph svg { display: block; font-family: var(--wa-font-family-body, sans-serif); font-size: 13px; }
+.plr-graph text { fill: var(--wa-color-text-normal, #111827); }
+.plr-graph .plr-op-L { --plr-color: var(--wa-color-blue-50, #3b82f6); }
+.plr-graph .plr-op-R { --plr-color: var(--wa-color-green-50, #16a34a); }
+.plr-graph .plr-op-P { --plr-color: var(--wa-color-orange-50, #ea580c); }
+.plr-graph .plr-edge { stroke: var(--plr-color); stroke-width: 1.5; fill: none; }
+/* Dash lengths echo the mermaid sketch: L -.-, R -..-, P -...- */
+.plr-graph .plr-op-L .plr-edge, .plr-graph .plr-edge.plr-op-L { stroke-dasharray: 2 3; }
+.plr-graph .plr-op-R .plr-edge, .plr-graph .plr-edge.plr-op-R { stroke-dasharray: 6 3; }
+.plr-graph .plr-op-P .plr-edge, .plr-graph .plr-edge.plr-op-P { stroke-dasharray: 10 3 2 3; }
+.plr-graph .plr-step { stroke: var(--wa-color-neutral-600, #4b5563); stroke-width: 1.5; }
+.plr-graph .plr-arrowhead { fill: var(--wa-color-neutral-600, #4b5563); }
+.plr-graph .plr-step-label { font-weight: 700; fill: var(--plr-color); }
+.plr-graph .plr-step-label--path { fill: var(--wa-color-text-normal, #111827); letter-spacing: 1px; }
+.plr-graph .plr-step-label--same { fill: var(--wa-color-neutral-500, #6b7280); font-weight: 400; }
+.plr-graph .plr-step-via { font-size: 11px; fill: var(--wa-color-neutral-600, #4b5563); }
+.plr-graph .plr-step-compound { font-size: 11px; font-style: italic; fill: var(--wa-color-neutral-500, #6b7280); }
+.plr-graph .plr-chord rect {
+    fill: var(--wa-color-brand-fill-quiet, #dbeafe);
+    stroke: var(--wa-color-brand-border-loud, #3b82f6);
+    stroke-width: 1.5;
+}
+.plr-graph .plr-chord text { font-weight: 600; }
+.plr-graph .plr-chord--inert rect {
+    fill: var(--wa-color-neutral-fill-quiet, #f3f4f6);
+    stroke: var(--wa-color-neutral-border-loud, #9ca3af);
+    stroke-dasharray: 4 3;
+}
+.plr-graph .plr-note { font-size: 11px; fill: var(--wa-color-neutral-500, #6b7280); }
+.plr-graph .plr-neighbor rect, .plr-graph .plr-neighbor ellipse {
+    fill: var(--wa-color-surface-default, #fff);
+    stroke: var(--plr-color);
+    stroke-width: 1.5;
+}
+.plr-graph .plr-neighbor--next rect, .plr-graph .plr-neighbor--next ellipse { fill: var(--plr-color); stroke-width: 2.5; }
+.plr-graph .plr-neighbor--next text { fill: #fff; font-weight: 700; }
+
+/* ── Progression graph views: shared header nav ── */
+.progression-view-nav { gap: 0.75rem; align-items: center; }
+
+/* ── Modal interchange grid (progressions → Modes) ── */
+.modal-key-picker { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
+.modal-key-picker select {
+    font: inherit;
+    width: auto;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--wa-color-neutral-border-loud, #9ca3af);
+    background: var(--wa-color-surface-default, #fff);
+    color: var(--wa-color-text-normal, #111827);
+}
+.modal-grid { overflow-x: auto; }
+.modal-grid table { border-collapse: separate; border-spacing: 4px; }
+/* Web Awesome uppercases table headers; chord symbols and numerals are case-sensitive. */
+.modal-grid th, .modal-grid td { padding: 0.35rem 0.6rem; text-align: center; white-space: nowrap; text-transform: none; letter-spacing: normal; }
+.modal-grid thead th { vertical-align: bottom; }
+.modal-grid tbody th { text-align: left; font-weight: 600; }
+.modal-col-chord { font-weight: 700; }
+.modal-col-numeral { font-size: 0.8em; color: var(--wa-color-neutral-500, #6b7280); font-weight: 400; }
+.modal-col--outside .modal-col-chord { color: var(--wa-color-orange-50, #ea580c); }
+.modal-cell { border-radius: 6px; border: 2px solid transparent; }
+.modal-cell--same { color: var(--wa-color-neutral-500, #6b7280); }
+.modal-cell--changed { font-weight: 700; background: var(--wa-color-brand-fill-quiet, #dbeafe); }
+.modal-cell--contains, .modal-contains-swatch { border-color: var(--wa-color-green-50, #16a34a); }
+.modal-contains-swatch {
+    display: inline-block; width: 1.1em; height: 0.9em; vertical-align: -0.1em;
+    border: 2px solid var(--wa-color-green-50, #16a34a); border-radius: 4px;
+}
+.modal-cell--empty { color: var(--wa-color-neutral-400, #9ca3af); }
+.modal-row--home th { color: var(--wa-color-brand-on-quiet, #1d4ed8); }
+.modal-fit { font-variant-numeric: tabular-nums; color: var(--wa-color-neutral-500, #6b7280); }
+.modal-row--fits .modal-fit { color: var(--wa-color-green-50, #16a34a); font-weight: 700; }
+.modal-grid .chord-link:not(.chord-link--active):hover { background: var(--wa-color-brand-fill-normal, #bfdbfe); }
+.modal-grid .chord-link:focus-visible { outline: 2px solid var(--wa-color-brand-border-loud, #3b82f6); outline-offset: 1px; }
+.modal-grid .chord-link--active {
+    background: var(--wa-color-brand-fill-loud, #3b82f6);
+    color: var(--wa-color-brand-on-loud, #fff);
+    font-weight: 700;
+}
+.modal-col-chord.chord-link { border-radius: 4px; padding: 0 0.25rem; }
+.modal-voicing-options { margin-top: 0.75rem; }
+
+/* ── Tonnetz (progressions → Tonnetz) ── */
+.tonnetz-graph { overflow-x: auto; }
+.tonnetz-graph svg { display: block; font-family: var(--wa-font-family-body, sans-serif); font-size: 15px; }
+.tonnetz-graph text { fill: var(--wa-color-text-normal, #111827); }
+.tonnetz-edge { stroke: var(--wa-color-neutral-border-quiet, #d1d5db); stroke-width: 1.5; }
+.tonnetz-point circle {
+    fill: var(--wa-color-surface-default, #fff);
+    stroke: var(--wa-color-neutral-border-loud, #9ca3af);
+    stroke-width: 1;
+}
+.tonnetz-point text { fill: var(--wa-color-neutral-600, #4b5563); }
+.tonnetz-triad { stroke: none; }
+.tonnetz-triad--major { fill: var(--wa-color-blue-50, #3b82f6); fill-opacity: 0.28; }
+.tonnetz-triad--minor { fill: var(--wa-color-orange-50, #ea580c); fill-opacity: 0.28; }
+.tonnetz-triad--start { stroke: var(--wa-color-neutral-600, #4b5563); stroke-width: 2; stroke-opacity: 0.8; }
+.tonnetz-triad-name { font-size: 20px; font-weight: 700; }
+.tonnetz-steps { font-size: 14px; fill: var(--wa-color-neutral-600, #4b5563) !important; }
+.tonnetz-step { stroke: var(--wa-color-neutral-600, #4b5563); stroke-width: 1.75; stroke-opacity: 0.8; }
+.tonnetz-step--gap { stroke-dasharray: 5 4; }
+.tonnetz-arrowhead { fill: var(--wa-color-neutral-600, #4b5563); fill-opacity: 0.8; }

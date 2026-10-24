@@ -71,7 +71,7 @@ public static class SongRoutes
             var key = form["key"].ToString().NullIfEmpty();
             var tempo = int.TryParse(form["tempo"], out var t) ? t : (int?)null;
 
-            var (ok, error) = svc.Create(name, tuning, key, tempo);
+            var (ok, error) = svc.Create(name, tuning, key, tempo, ReadPositiveInt(form, "beatsPerBar"));
             if (!ok) { return Results.BadRequest(error); }
             return Results.RazorSlice<SongsList, IReadOnlyList<SongModel>>(svc.ListAll());
         });
@@ -85,7 +85,7 @@ public static class SongRoutes
             var tempo = int.TryParse(form["tempo"], out var t) ? t : (int?)null;
             var existing = svc.Get(slug);
 
-            var (ok, error) = svc.Update(slug, name, tuning, key, tempo, existing?.Hand);
+            var (ok, error) = svc.Update(slug, name, tuning, key, tempo, existing?.Hand, ReadPositiveInt(form, "beatsPerBar"));
             if (!ok) { return Results.BadRequest(error); }
             return Results.RazorSlice<SongsList, IReadOnlyList<SongModel>>(svc.ListAll());
         });
@@ -176,7 +176,8 @@ public static class SongRoutes
         {
             var form = await req.ReadFormAsync();
             var symbol = form["symbol"].ToString().Trim();
-            var bars = int.TryParse(form["bars"], out var b) ? Math.Max(1, b) : 1;
+            // Absent means one bar of the song's metre (SongService decides).
+            var beats = ReadPositiveInt(form, "beats");
 
             if (string.IsNullOrWhiteSpace(symbol))
             {
@@ -191,7 +192,7 @@ public static class SongRoutes
             string? error = null;
             if (string.IsNullOrEmpty(positionsRaw))
             {
-                var (ok, err) = songs.AppendSlots(slug, id, [symbol], bars);
+                var (ok, err) = songs.AppendSlots(slug, id, [symbol], beats);
                 error = ok ? null : err;
             }
             else
@@ -200,7 +201,7 @@ public static class SongRoutes
                 if (!ok || provenance is null) { error = err; }
                 else
                 {
-                    var (pinOk, pinErr) = songs.PinSlot(slug, id, symbol, bars, provenance.Value.Voicing, provenance.Value.Provenance);
+                    var (pinOk, pinErr) = songs.PinSlot(slug, id, symbol, beats, provenance.Value.Voicing, provenance.Value.Provenance);
                     error = pinOk ? null : pinErr;
                 }
             }
@@ -212,6 +213,23 @@ public static class SongRoutes
             [FromServices] SongService songs, [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
         {
             var (ok, error) = songs.RemoveSlot(slug, id, index);
+            return DetailFragment(slug, songs, progressions, catalogs, parser, expander, ok ? null : error);
+        });
+
+        app.MapPut("/api/songs/{slug}/sections/{id}/slots/{index:int}/beats", async (string slug, string id, int index, HttpRequest req,
+            [FromServices] SongService songs, [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
+        {
+            var form = await req.ReadFormAsync();
+            var (ok, error) = ReadPositiveInt(form, "beats") is { } beats
+                ? songs.SetSlotBeats(slug, id, index, beats)
+                : (false, "Length must be a whole number of beats, at least 1.");
+            return DetailFragment(slug, songs, progressions, catalogs, parser, expander, ok ? null : error);
+        });
+
+        app.MapDelete("/api/songs/{slug}/sections/{id}/slots/{index:int}/voicing", (string slug, string id, int index,
+            [FromServices] SongService songs, [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
+        {
+            var (ok, error) = songs.UnpinSlot(slug, id, index);
             return DetailFragment(slug, songs, progressions, catalogs, parser, expander, ok ? null : error);
         });
 
@@ -243,8 +261,9 @@ public static class SongRoutes
                 return Results.Content($"""<p style="color:var(--wa-color-danger-600)">{WebUtility.HtmlEncode(error)}</p>""", "text/html");
             }
 
-            var bars = int.TryParse(form["bars"], out var b) ? Math.Max(1, b) : 1;
-            var (pinOk, pinErr) = songs.PinSlot(slug, sectionId, symbol, bars, args.Value.Voicing, args.Value.Provenance);
+            // Absent means one bar of the song's metre (SongService decides).
+            var beats = ReadPositiveInt(form, "beats");
+            var (pinOk, pinErr) = songs.PinSlot(slug, sectionId, symbol, beats, args.Value.Voicing, args.Value.Provenance);
             return Results.Content(
                 pinOk
                     ? $"""<p style="color:var(--wa-color-success-600)">Pinned {WebUtility.HtmlEncode(symbol)}.</p>"""
@@ -362,6 +381,10 @@ public static class SongRoutes
         return (true, null, (voicing, provenance));
     }
 
+    /// <summary>A form field parsed as an int ≥ 1, or null when absent, malformed, or below 1.</summary>
+    private static int? ReadPositiveInt(IFormCollection form, string name) =>
+        int.TryParse(form[name], out var v) && v >= 1 ? v : null;
+
     private sealed record PinnedPositionDto(
         [property: JsonPropertyName("string")] int String,
         [property: JsonPropertyName("fret")] int? Fret,
@@ -398,11 +421,18 @@ public static class SongRoutes
                 return $"Invalid chord '{slot.Symbol}': {parseError}";
             }
             var spec = expander.Expand(symbol);
-            var set = VoicingSearch.Search(spec, tuning, hand, searchParams, catalogs.VoicingCategories);
 
             if (slot.Voicing is { } pinned)
             {
-                var match = set.Voicings.FirstOrDefault(v => PositionsMatch(v, pinned));
+                // Re-validate against PinValidationParams, not the caller's searchParams:
+                // whether an already-pinned shape is still playable under this tuning/hand
+                // is a correctness question, but the search filters (frets/span/strings/
+                // allow flags/require flags/categories) are a preference for finding *new*
+                // voicings — filtering the re-validation by them rejected valid pins for
+                // reasons unrelated to tuning or hand model (e.g. "require all tones" being
+                // checked) while reporting a misleading "different tuning or hand model" error.
+                var validationSet = VoicingSearch.Search(spec, tuning, hand, PinValidationParams, catalogs.VoicingCategories);
+                var match = validationSet.Voicings.FirstOrDefault(v => PositionsMatch(v, pinned));
                 if (match is null)
                 {
                     return $"'{slot.Symbol}' was pinned under a different tuning or hand model — re-pin it before filling.";
@@ -411,6 +441,20 @@ public static class SongRoutes
             }
             else
             {
+                if (searchParams.RequireInversion is { } reqInv)
+                {
+                    if (spec.Bass is not null)
+                    {
+                        return $"'{slot.Symbol}': inversion cannot be combined with a slash-chord bass — drop one.";
+                    }
+                    if (reqInv < 0 || reqInv >= spec.NaturalToneOrder.Length)
+                    {
+                        return $"'{slot.Symbol}': inversion {reqInv} is out of range — it has " +
+                            $"{spec.NaturalToneOrder.Length} invertible tone(s) (0..{spec.NaturalToneOrder.Length - 1}).";
+                    }
+                }
+
+                var set = VoicingSearch.Search(spec, tuning, hand, searchParams, catalogs.VoicingCategories);
                 var candidates = set.Voicings;
                 if (minComfort > 0.0) { candidates = candidates.Where(v => v.Comfort >= minComfort).ToImmutableArray(); }
                 if (candidates.Length == 0)
@@ -440,6 +484,23 @@ public static class SongRoutes
         songs.ReplaceSlots(slug, sectionId, newSlots);
         return null;
     }
+
+    /// <summary>
+    /// Widest search params <see cref="VoicingSearch"/> will accept, used only to
+    /// re-validate an already-pinned voicing's continued playability under a tuning/hand
+    /// (see the comment at its call site in <see cref="Fill"/>) — never to search for new
+    /// candidates. <c>MinStrings</c>/<c>MaxStrings</c> are still clamped against the hand
+    /// model's own bounds by <see cref="VoicingSearch.Search"/>, so this doesn't bypass
+    /// genuine hand-model constraints, only the UI's search-preference filters.
+    /// </summary>
+    private static readonly SearchParams PinValidationParams = SearchParams.Default with
+    {
+        MaxFret = 24,
+        MaxSpan = 12,
+        MinStrings = 1,
+        MaxStrings = 12,
+        AllowThumb = true,
+    };
 
     private static bool PositionsMatch(Voicing v, PinnedVoicing pinned)
     {

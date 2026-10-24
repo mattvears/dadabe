@@ -9,6 +9,126 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Editable chord lengths in the song editor.** The Length column is now a beats input:
+  change it (or press Enter) and the slot's length saves immediately
+  (`PUT /api/songs/{slug}/sections/{id}/slots/{index}/beats`, `SongService.SetSlotBeats`).
+  The chord and any pinned voicing are kept. The bars/beats label next to the input still
+  shows the length in the song's metre. The request reads the input's live `.value` via
+  `hx-vals` rather than FormData, because a `wa-input`'s form value can lag its `change`
+  event.
+- **`add2` and `add4` chord modifiers.** `Cadd2`, `Gadd4/C`, `Cmadd4` now parse (previously
+  "Unparsed tail 'add4'"). Same pitch classes as `add9`/`add11` but their own tokens
+  (functions `2`/`4`, in `ChordGrammar.json` and `ChordSymbol.ExtensionOrder`), so they
+  emit as written rather than normalizing to `add9`/`add11`. They keep the 3rd: a shape
+  with no 3rd, such as X3003X (C D G D), is `Gsus4/C` or `Csus2`, not `Gadd4/C`.
+- **Transform, PLR, Modes and Tonnetz on song sections.** Every non-empty section card on a
+  song page now has the four buttons from the progressions list, working directly on the
+  section's chords with no need to promote it to a progression first. The views live at
+  `/songs/{slug}/sections/{id}/{plr|modes|tonnetz}`, with nav that stays on the section and
+  a back button to the song. The transform panel's **Save as new** still creates a
+  progression (without `derivedFrom`, since that names a source progression). **Replace**
+  rewrites the section in place: each slot keeps its length, and keeps its pinned voicing
+  only if its chord didn't change (`SongService.ReplaceSectionChords`). Internally the
+  views and transform endpoints now take a `ProgressionViewTarget` (where the chords come
+  from) in place of a progression slug, and one set of transform handlers is mapped under
+  both `/api/progressions/{slug}/transform` and `/api/songs/{slug}/sections/{id}/transform`.
+- **`schemas/song.schema.json`.** Pins the Editor's stored song format (`data/songs/*.json`,
+  `SongModel`): sections, slots, pinned voicings with their D43 provenance, and song-level
+  hand constraints. `SongSchemaTests` validates what `SongService` actually writes, legacy
+  `bars` files before and after migration, and rejects malformed slots. It also captures
+  existing quirks rather than tidying them: null fields are omitted rather than written as
+  `null`, and an open string may be stored either as `fret: 0` or with no `fret`.
+- **Shortest P/L/R path on every PLR-graph step.** Arrows on the PLR page used to be
+  labeled only when the step was a single P, L or R; now every step between two
+  major/minor triads shows its shortest P/L/R word (`C → G` is `LR`, `=` when both chords
+  share a triad), and the named compound moves (slide `S`, nebenverwandt `N`, hexatonic
+  pole `H`) are named under the word. Backed by `NeoRiemannian.PathBetween` (a search over
+  the 24 triads, with ties broken in P, L, R order so the result is deterministic) and
+  `NeoRiemannian.Step`; the label gutter widens to fit longer words. Multi-step arrows also
+  name the triads they pass through (`LR via Em`): a two-step route is unique, and for
+  vi–IV–I–V it shows that I→V and I→IV are each two smooth voice-leading steps.
+  Intermediate triads use `PlrTransform`'s spelling (now shared via `PlrTransform.Step`),
+  eased to the fewest accidentals so a chain never names something like `E#m`.
+- **Modal interchange grid for progressions (`/progressions/{slug}/modes`).** A new page
+  lays the progression out against all seven modes of its key's tonic: each cell is what
+  `parallel-mode` (D47) turns that chord into in that mode (bold when it changes it),
+  and a green outline marks the modes that already contain the chord as written, so an
+  out-of-key chord (♭VII in a major key, say) shows which modes it could be borrowed
+  from. Column headers carry each chord's roman numeral; a "Contains n/N" column
+  shows how well each mode fits the whole progression. Key is inferred or picked from a
+  24-key selector (`?key=`). The music is in Core's new `ModalInterchange`, which runs
+  the actual `ParallelModeTransform` once per mode under one key so the grid agrees with
+  the transform panel; layout is in the Editor's `ModalGridBuilder`. Clicking any chord,
+  whether a grid cell or a column header, shows its voicings inline below the grid
+  through the same `/api/voicings/fragment` flow as Predictions, with a collapsible
+  "Voicing options" panel and the header's (or active song's) tuning.
+- **Tonnetz path for progressions (`/progressions/{slug}/tonnetz`).** A new page draws the
+  progression on the Tonnetz as an inline SVG: fifths run left to right and major thirds
+  up and to the right, so major triads are upward triangles and minor triads downward
+  ones, and a single P/L/R step is a move to the neighboring triangle. Each chord is placed
+  on the copy of its triangle nearest the previous chord, so the path stays compact; a
+  revisited triad is one triangle listing every visit, and chords with no major/minor core
+  are listed off the lattice and bridged with a dashed step. Layout in `TonnetzBuilder`.
+- **PLR / Modes / Tonnetz switcher.** Each of the three progression views has buttons
+  linking to the other two, and the progressions list has a button for each view.
+- **PLR graph page for progressions.** A new button on each progression row opens
+  `/progressions/{slug}/plr`, its own page with an inline-SVG graph (no Mermaid or other JS library): the progression runs
+  top to bottom, and each chord fans out to its L, R and P neighbors on its right, with
+  dash style and node shape distinguishing the three operations, as in the
+  `docs/transform-explorer.md` sketch. When a step in the progression *is* a single P, L or R, its arrow is labeled
+  and the neighbor it lands on is highlighted. Extended chords act through their triad
+  core (`Cmaj7` → `C`, `Am7` → `Am`); dim/aug/sus/power chords are drawn greyed out with
+  no neighbors. The operations reuse `PlrTransform` (D48) through a new
+  `NeoRiemannian` helper in Core (triad-core mapping + `OpBetween`), with the layout in
+  `PlrGraphBuilder` so it is unit-tested apart from the SVG view.
+- **Relative chord inversions (D58, v0.6.1).** `--inversion <n>` (CLI, both `voicings` and
+  `voice-lead`) / a `SearchParams.RequireInversion` field / an "Inversion" dropdown on the
+  Editor's voicing-options panel request "the Nth chord tone in the bass" relative to the
+  chord's own tone stack (`ChordSpec.NaturalToneOrder`, new) — 0 = root position, 1 = first
+  inversion, 2 = second, 3 = third — without the caller pre-computing which absolute note
+  that is. Independent of whether one was requested, every `Voicing` now always carries
+  `Inversion` (`int?`) and a human-readable `InversionLabel` ("root position", "1st
+  inversion", "slash (D)" for a foreign slash bass, "—" for an all-muted voicing), surfaced
+  through the CLI JSON (`schemas/voicings.schema.json`, both fields now required) and a new
+  "Inversion" column in the Editor's voicings table/fragment. Combining `--inversion` with an
+  explicit slash-chord bass, or requesting an ordinal past the end of the chord's own tone
+  stack (e.g. `--inversion 3` on a triad), is a validation error; a valid-but-unreachable
+  request on the current tuning is a warning instead, matching the existing slash-bass-
+  unreachable pattern. See `docs/v0.6.1/design.md` §1 and `docs/chord-grammar.md` for why
+  this is a search preference rather than grammar syntax.
+- **`Dadabe.Editor.E2E.Tests`: a Playwright suite for the Editor's browser frontend.**
+  C#/xUnit + `Microsoft.Playwright`, not a separate Node toolchain — `dotnet test` boots
+  one real instance of the compiled app (`dotnet exec`, a real Kestrel over the network,
+  since a browser can't talk to an in-process `TestServer`) against an isolated temp
+  `DataRoot` per run, plus one shared headless Chromium; each test gets its own
+  `IBrowserContext` so the active-song/section client state (D37/D38, localStorage-backed)
+  never leaks between tests. Initial coverage is the six `docs/v0.6.1/bugs.md` fixes plus
+  the quick-fill flow below — see `tests/Dadabe.Editor.E2E.Tests/README.md`. Surfaced two
+  real, previously-unverified races along the way: Web Awesome's loader dynamically
+  imports dozens of per-component chunks independently of the page-load lifecycle, so a
+  `wa-button`'s submit-on-click wiring isn't reliably live immediately after navigation
+  (worked around with a network-idle wait); and Playwright's native
+  `FillAsync`/`CheckAsync`/`IsCheckedAsync`/`IsDisabledAsync` require a real
+  `<input>`/`<select>` and silently do the wrong thing — or, for same-named extension
+  methods, get silently shadowed with no compiler warning — against a `wa-*` custom
+  element, needing a small `Wa`-prefixed property-access helper set instead.
+- **Quick-fill: click an unpinned chord in a song to search voicings for it.** Clicking an
+  unpinned chord in a song section sets that song/section active and jumps to the Voicings
+  page with the chord pre-filled and the search already run (default options), so the
+  pin button is one click away. Wired through `GET /voicings?chord=` and a new
+  `window.goToVoicingsForChord`/`window.setActiveTuning` (now callable before
+  `bindTuningSelect()` has ever run) in `app.js`. Uncovered along the way: freshly
+  SPA-swapped `wa-*` custom elements aren't upgraded at the exact synchronous instant their
+  markup lands — clicking a `wa-button` or `.requestSubmit()`-ing its form threw / silently
+  fell back to a real page reload, and reading a `wa-input`'s `.value` returned `undefined`
+  — so the auto-run POST reads fields after a `setTimeout(0)` and is issued directly via
+  `htmx.ajax()` rather than simulating a submit.
+- **`RequireAllTones` search option (v0.6.1).** A new opt-in floor alongside `RequireRoot`:
+  when set, every one of the chord's tones must sound, excluding shell, drop, and any other
+  form that deliberately omits a tone (e.g. the 5th). Threaded through the same three layers
+  `RequireRoot` already touches — `SearchParams` (and its `ContentHash`), the CLI
+  (`--require-all-tones` on both `voicings` and `voice-lead`), and the Editor (a "Require all
+  tones" checkbox in the shared voicing-options panel, plus the per-song hand override).
 - **Regression-coverage pass ahead of v0.6.1** (`docs/v0.6.1/design.md`'s inversions and
   open-position/resonance work): `SearchParams.ContentHash` had no direct tests despite
   D58 adding a new field to it — `SearchParamsTests` now pins which fields participate and
@@ -30,8 +150,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   New `docs/chord-grammar.md` documents the form/modifier/extension/alteration model this
   fix builds on.
 
+### Changed
+
+- **Song slot durations are in beats, not bars.** `bars` was an integer clamped to ≥ 1, so a
+  chord shorter than a bar (two beats of G7 in 4/4) couldn't be stored. Slots now store
+  `beats` (≥ 1), and songs gain an optional `beatsPerBar` (default 4; "Beats per bar" in
+  the song form) used only to display lengths: the song table and chart show "2 bars"
+  when the beats fill whole bars and "6 beats" otherwise. Changing the metre re-bars a
+  song without changing any chord's length. Existing files migrate on load (`beats =
+  bars × beatsPerBar`); the old `bars` field is read once and never written again. A
+  chord added or pinned without a length gets one bar of the song's metre. Voice Lead's
+  "use active section" and "Replace pinned voicings" carry beats through as well.
+- **Editor user data lives outside the repo.** The Editor's default data directory is now
+  per-user (`%LOCALAPPDATA%\Dadabe\data` on Windows, `~/.local/share/Dadabe/data` on Linux,
+  `~/Library/Application Support/Dadabe/data` on macOS) rather than the tracked
+  `src/Dadabe.Editor/data/`, so creating or editing songs, progressions, predictions,
+  tunings, and reference entries no longer mutates files in git. The tracked directory is now
+  seed content: it's copied to the build/publish output, and `DataStore.SeedIfMissing` copies
+  it once into the per-user directory on first run (staged and moved into place, so an
+  interrupted copy never leaves a half-seeded root). An explicit `DataRoot` is used as-is
+  and never seeded.
+
 ### Fixed
 
+- **Comfort scores ranked an easy barre below an awkward straddled shape (D60).** A full
+  barre G `[3 5 5 4 3 3]` scored 0.535 while G#dim `[7 5 6 7 0 x]` scored 0.733. D54's
+  Rule 1 (hand angle) placed a barring index on the barre's bass-most string, so every
+  E-shape barre's middle/ring read as a reverse stretch; it now uses the treble-most
+  string. A new Rule 5 (straddle) charges 0.08 per fretted finger that an anatomically
+  adjacent pair (index/middle, middle/ring, ring/pinky) has to splay around while that
+  finger sits behind both. The G barre now scores 0.685 and the G#dim 0.493; open
+  A/D/E/Am/Dm/F shapes are unchanged, while open G (2-1-3 fingering) and C7 drop by
+  0.08.
+- **Clicking a song's chord didn't activate the song when it was created after page load.**
+  The header's song select loads its options once per full page load, so a song created
+  since then had no `<wa-option>` — `wa-select` silently dropped the assigned value, the
+  song/section dropdowns stayed unset on the Voicings page, and pinning was disabled.
+  `goToVoicingsForChord` now refetches the header's song options when the song is missing
+  (covered by a new E2E test).
+- **Six Editor bugs from `docs/v0.6.1/bugs.md`.** Transform panel's "add step" broke for
+  good after removing every step (cloned from a DOM position that no longer existed —
+  now clones from a template captured at render time). Predictions' voicing-options panel
+  (and Songs' "Fill unpinned") silently ignored checkbox/input changes because `hx-include`
+  doesn't recognize `<wa-checkbox>`/`<wa-input>` outside a real `<form>` — both now read the
+  panel explicitly via a new `window.collectVoicingOptions()`. Songs gained an "unpin"
+  action (`SongService.UnpinSlot`) that clears a slot's voicing without removing the chord.
+  "Fill unpinned" no longer rejects an already-pinned slot just because the *currently
+  selected* search filters (categories/require-root/etc.) differ from whatever was checked
+  at pin time — that re-validation is now filter-independent, checking only tuning/hand
+  playability. The Voicings pin button now disables itself without an active song/section
+  (`window.updatePinButtonsState()`, since that state is client-side only). "Require all
+  tones" now defaults on and forces "Require root" checked+disabled while it's set (the
+  latter needed `customElements.whenDefined('wa-checkbox')` — the panel can render before
+  the component upgrades).
 - **`ChordExpander` modifier collisions on the same pitch class.** Applying a modifier that
   adds a tone an octave apart from one already present (e.g. `sus4`'s `4` vs. a stacked
   `13`'s `11` — same pitch class, different octave) now drops the existing tone instead of

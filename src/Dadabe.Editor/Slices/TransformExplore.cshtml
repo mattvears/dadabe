@@ -26,7 +26,7 @@
                     @(row.NoteCount > 0 ? $" · {row.NoteCount} note(s)" : "")
                 </td>
                 <td>
-                    <form hx-post="/api/progressions/@Model.SourceSlug/transform/apply" hx-target="#transform-output" hx-swap="innerHTML"
+                    <form hx-post="@(Model.Target.ApiBase)/transform/apply" hx-target="#transform-output" hx-swap="innerHTML"
                           hx-include="#form-tuning, #form-tuning-name">
                         <input type="hidden" name="type" value="@row.Type" />
                         <input type="hidden" name="paramsRaw" value="@TransformRoutes.DefaultParamsRawFor(row.Type)" />

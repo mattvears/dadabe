@@ -8,7 +8,18 @@
 
 ## Unscheduled
 
+- Songs need time signatures (e.g., 4/4, 3/4), default 4/4. Model a global time
+  signature per song, with a per-section override.
+- Songs have "bars" and bars is a whole number. Instead, there should be bars AND
+  beats to allow subdivisions — a bar can have multiple chords, so this allows us
+  to express it.
 - The hand model should be fully customizable.
+- Acoustic quality modeling for voicings, independent of `Comfort`: open-string
+  sustain/energy, and sympathetic resonance from unstruck strings. The latter isn't
+  representable today — `FretPosition` is binary (muted or sounding a fret/open),
+  with no third state for a string left free to ring sympathetically; would need a
+  `FretPosition` third state (`Free`?) plus `Reachability` changes to populate it.
+  Scoped out of `docs/v0.6.3/design.md` (D59) alongside the comfort work it extends.
 - Harmonic transformations not covered by v0.5.2/v0.6: chromatic planing and parallel
   harmony. (Tritone substitution ships in v0.5.2; modal interchange, secondary dominants,
   diminished substitution, and negative harmony are scheduled for v0.6.)

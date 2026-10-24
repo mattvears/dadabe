@@ -19,68 +19,111 @@ public static class TransformRoutes
 {
     public static void MapTransformRoutes(this WebApplication app)
     {
-        app.MapGet("/api/progressions/{slug}/transform", (string slug, [FromServices] ProgressionService progressions) =>
-        {
-            var progression = progressions.Get(slug);
-            return progression is null
-                ? Results.NotFound()
-                : Results.RazorSlice<TransformPanel, TransformPanelModel>(new TransformPanelModel(progression));
-        });
+        MapTransformEndpoints(app.MapGroup("/api/progressions/{slug}/transform"), ResolveProgression);
+        MapTransformEndpoints(app.MapGroup("/api/songs/{slug}/sections/{id}/transform"), ResolveSection);
+    }
 
-        app.MapPost("/api/progressions/{slug}/transform/apply", async (string slug, HttpRequest req,
-            [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs,
-            [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
-        {
-            var progression = progressions.Get(slug);
-            if (progression is null) { return Results.NotFound(); }
+    /// <summary>
+    /// What a transform group operates on: the chords (as a progression),
+    /// where its endpoints live, how "Replace" writes the result back, and the
+    /// hidden element that re-renders the page behind the dialog afterwards.
+    /// </summary>
+    private sealed record TransformSource(
+        ProgressionModel Progression,
+        ProgressionViewTarget Target,
+        Func<List<string>, DerivedFrom?, (bool Ok, string Error)> Replace,
+        string RefreshFragment);
 
-            var form = await req.ReadFormAsync();
+    private static TransformSource? ResolveProgression(HttpContext ctx)
+    {
+        var progressions = ctx.RequestServices.GetRequiredService<ProgressionService>();
+        var slug = (string)ctx.Request.RouteValues["slug"]!;
+        var progression = progressions.Get(slug);
+        if (progression is null) { return null; }
+        return new TransformSource(
+            progression,
+            ProgressionViewTarget.ForProgression(slug),
+            (chords, derivedFrom) => progressions.Update(progression.Slug, progression.Name, chords, progression.Tempo, derivedFrom),
+            """<div hx-get="/progressions" hx-select="#progression-list" hx-target="#progression-list" hx-swap="innerHTML" hx-trigger="load" style="display:none"></div>""");
+    }
+
+    /// <summary>
+    /// A song section transformed in place, without first saving it as a
+    /// progression. Its chords become a transient <see cref="ProgressionModel"/>
+    /// (never persisted); "Replace" rewrites the section's slots via
+    /// <see cref="SongService.ReplaceSectionChords"/>.
+    /// </summary>
+    private static TransformSource? ResolveSection(HttpContext ctx)
+    {
+        var songs = ctx.RequestServices.GetRequiredService<SongService>();
+        var slug = (string)ctx.Request.RouteValues["slug"]!;
+        var id = (string)ctx.Request.RouteValues["id"]!;
+        var (song, section) = songs.FindSection(slug, id);
+        if (song is null || section is null) { return null; }
+        return new TransformSource(
+            SongService.SectionAsProgression(song, section),
+            ProgressionViewTarget.ForSection(slug, id, song.Name),
+            (chords, _) => songs.ReplaceSectionChords(slug, id, chords),
+            $"""<div hx-get="/songs/{slug}" hx-select="#song-detail-body" hx-target="#song-detail-body" hx-swap="outerHTML" hx-trigger="load" style="display:none"></div>""");
+    }
+
+    private static void MapTransformEndpoints(RouteGroupBuilder group, Func<HttpContext, TransformSource?> resolve)
+    {
+        group.MapGet("", (HttpContext ctx) =>
+            resolve(ctx) is { } source
+                ? Results.RazorSlice<TransformPanel, TransformPanelModel>(new TransformPanelModel(source.Progression, source.Target))
+                : Results.NotFound());
+
+        group.MapPost("/apply", async (HttpContext ctx,
+            [FromServices] Catalogs catalogs, [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
+        {
+            if (resolve(ctx) is not { } source) { return Results.NotFound(); }
+
+            var form = await ctx.Request.ReadFormAsync();
             var chainInputs = ReadChainInputs(form);
             var options = BuildRequestOptions(form);
-            var model = RunTransform(progression, chainInputs, form["tuning"].ToString(), form["tuningName"].ToString(),
+            var model = RunTransform(source, chainInputs, form["tuning"].ToString(), form["tuningName"].ToString(),
                 catalogs, parser, expander, options);
             return Results.RazorSlice<Dadabe.Editor.Slices.TransformResult, TransformResultViewModel>(model);
         });
 
-        app.MapPost("/api/progressions/{slug}/transform/explore", async (string slug, HttpRequest req,
-            [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs,
-            [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
+        group.MapPost("/explore", async (HttpContext ctx,
+            [FromServices] Catalogs catalogs, [FromServices] ChordParser parser, [FromServices] ChordExpander expander) =>
         {
-            var progression = progressions.Get(slug);
-            if (progression is null) { return Results.NotFound(); }
+            if (resolve(ctx) is not { } source) { return Results.NotFound(); }
 
-            var form = await req.ReadFormAsync();
-            var model = RunExplore(progression, form["tuning"].ToString(), form["tuningName"].ToString(), catalogs, parser, expander);
+            var form = await ctx.Request.ReadFormAsync();
+            var model = RunExplore(source, form["tuning"].ToString(), form["tuningName"].ToString(), catalogs, parser, expander);
             return Results.RazorSlice<TransformExplore, TransformExploreModel>(model);
         });
 
-        app.MapPost("/api/progressions/{slug}/transform/save", async (string slug, HttpRequest req,
+        group.MapPost("/save", async (HttpContext ctx,
             [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser) =>
         {
-            var progression = progressions.Get(slug);
-            if (progression is null) { return Results.NotFound(); }
+            if (resolve(ctx) is not { } source) { return Results.NotFound(); }
 
-            var form = await req.ReadFormAsync();
+            var form = await ctx.Request.ReadFormAsync();
             var name = form["name"].ToString();
-            var (ok, error, chords, derivedFrom) = ApplyChainForCommit(progression, ReadChainInputs(form), catalogs, parser, BuildRequestOptions(form));
+            var (ok, error, chords, derivedFrom) = ApplyChainForCommit(source, ReadChainInputs(form), catalogs, parser, BuildRequestOptions(form));
             if (!ok) { return ErrorFragment(error!); }
 
-            var (createOk, createError) = progressions.Create(name, chords!, progression.Tempo, derivedFrom);
-            return createOk ? SuccessFragment($"Saved as '{name}'.") : ErrorFragment(createError);
+            // Saving leaves a section untouched, so only the progressions list needs a refresh.
+            var (createOk, createError) = progressions.Create(name, chords!, source.Progression.Tempo, derivedFrom);
+            return createOk
+                ? SuccessFragment($"Saved as '{name}'.", source.Target.IsSection ? "" : source.RefreshFragment)
+                : ErrorFragment(createError);
         });
 
-        app.MapPost("/api/progressions/{slug}/transform/replace", async (string slug, HttpRequest req,
-            [FromServices] ProgressionService progressions, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser) =>
+        group.MapPost("/replace", async (HttpContext ctx, [FromServices] Catalogs catalogs, [FromServices] ChordParser parser) =>
         {
-            var progression = progressions.Get(slug);
-            if (progression is null) { return Results.NotFound(); }
+            if (resolve(ctx) is not { } source) { return Results.NotFound(); }
 
-            var form = await req.ReadFormAsync();
-            var (ok, error, chords, derivedFrom) = ApplyChainForCommit(progression, ReadChainInputs(form), catalogs, parser, BuildRequestOptions(form));
+            var form = await ctx.Request.ReadFormAsync();
+            var (ok, error, chords, derivedFrom) = ApplyChainForCommit(source, ReadChainInputs(form), catalogs, parser, BuildRequestOptions(form));
             if (!ok) { return ErrorFragment(error!); }
 
-            var (updateOk, updateError) = progressions.Update(progression.Slug, progression.Name, chords!, progression.Tempo, derivedFrom);
-            return updateOk ? SuccessFragment($"Replaced '{progression.Name}'.") : ErrorFragment(updateError);
+            var (replaceOk, replaceError) = source.Replace(chords!, derivedFrom);
+            return replaceOk ? SuccessFragment($"Replaced '{source.Progression.Name}'.", source.RefreshFragment) : ErrorFragment(replaceError);
         });
     }
 
@@ -133,13 +176,14 @@ public static class TransformRoutes
     }
 
     private static TransformResultViewModel RunTransform(
-        ProgressionModel progression, List<(string Type, string ParamsRaw)> chainInputs,
+        TransformSource source, List<(string Type, string ParamsRaw)> chainInputs,
         string tuningName, string tuningLabel, Catalogs catalogs, ChordParser parser, ChordExpander expander,
         TransformRequestOptions options)
     {
+        var progression = source.Progression;
         if (chainInputs.Count == 0)
         {
-            return new TransformResultViewModel(progression.Slug, [], null, null, null, [], chainInputs, "Add at least one transform step.");
+            return new TransformResultViewModel(source.Target, [], null, null, null, [], chainInputs, "Add at least one transform step.");
         }
 
         var catalog = TransformCatalog.CreateDefault(catalogs.ChordGrammar);
@@ -151,7 +195,7 @@ public static class TransformRoutes
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or KeyNotFoundException)
         {
-            return new TransformResultViewModel(progression.Slug, [], null, null, null, [], chainInputs, ex.Message);
+            return new TransformResultViewModel(source.Target, [], null, null, null, [], chainInputs, ex.Message);
         }
 
         var diff = new List<DiffChordRow>();
@@ -168,15 +212,15 @@ public static class TransformRoutes
         var playability = TryScorePlayability(result.Chords, tuningName, tuningLabel, catalogs, parser, expander);
         var notes = result.Notes.Select(n => new TransformNoteRow(n.Index, n.Kind, n.Message)).ToList();
 
-        return new TransformResultViewModel(progression.Slug, diff, keyBefore, keyAfter, playability, notes, chainInputs, null);
+        return new TransformResultViewModel(source.Target, diff, keyBefore, keyAfter, playability, notes, chainInputs, null);
     }
 
     private static TransformExploreModel RunExplore(
-        ProgressionModel progression, string tuningName, string tuningLabel,
+        TransformSource source, string tuningName, string tuningLabel,
         Catalogs catalogs, ChordParser parser, ChordExpander expander)
     {
         var catalog = TransformCatalog.CreateDefault(catalogs.ChordGrammar);
-        var chords = progression.Chords.Select(parser.Parse).ToArray();
+        var chords = source.Progression.Chords.Select(parser.Parse).ToArray();
         var rows = new List<TransformExploreRow>();
 
         foreach (var transform in catalog)
@@ -195,12 +239,17 @@ public static class TransformRoutes
             .ThenBy(r => r.Playability?.TotalDistance ?? int.MaxValue)
             .ToList();
 
-        return new TransformExploreModel(progression.Slug, ranked);
+        return new TransformExploreModel(source.Target, ranked);
     }
 
-    /// <summary>Re-applies a chain for a commit action (save/replace), producing the final chord list plus provenance.</summary>
+    /// <summary>
+    /// Re-applies a chain for a commit action (save/replace), producing the final
+    /// chord list plus provenance. Provenance is only recorded for a saved
+    /// progression source: <see cref="DerivedFrom.SourceSlug"/> names a
+    /// progression, and a song section isn't one.
+    /// </summary>
     private static (bool Ok, string? Error, List<string>? Chords, DerivedFrom? DerivedFrom) ApplyChainForCommit(
-        ProgressionModel progression, List<(string Type, string ParamsRaw)> chainInputs, Catalogs catalogs, ChordParser parser,
+        TransformSource source, List<(string Type, string ParamsRaw)> chainInputs, Catalogs catalogs, ChordParser parser,
         TransformRequestOptions options)
     {
         if (chainInputs.Count == 0) { return (false, "No transform chain to commit.", null, null); }
@@ -209,9 +258,9 @@ public static class TransformRoutes
         try
         {
             var steps = chainInputs.Select(c => new TransformStep(c.Type, ParseParams(c.ParamsRaw))).ToList();
-            var result = TransformChain.Apply(catalog, parser, progression.Chords, steps, options);
-            var derivedFrom = new DerivedFrom(
-                progression.Slug,
+            var result = TransformChain.Apply(catalog, parser, source.Progression.Chords, steps, options);
+            var derivedFrom = source.Target.IsSection ? null : new DerivedFrom(
+                source.Progression.Slug,
                 steps.Select(s => new TransformStepDto(
                     s.Type, s.Params.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? string.Empty, StringComparer.Ordinal))).ToList());
             return (true, null, result.Chords.ToList(), derivedFrom);
@@ -279,9 +328,9 @@ public static class TransformRoutes
     private static IResult ErrorFragment(string? message) =>
         Results.Content($"""<p style="color:var(--wa-color-danger-600)">{WebUtility.HtmlEncode(message)}</p>""", "text/html");
 
-    private static IResult SuccessFragment(string message) =>
+    /// <param name="refresh">A hidden load-triggered element that re-renders what the commit changed, or empty.</param>
+    private static IResult SuccessFragment(string message, string refresh) =>
         Results.Content(
-            $"""<p style="color:var(--wa-color-success-600)">{WebUtility.HtmlEncode(message)}</p>""" +
-            """<div hx-get="/progressions" hx-select="#progression-list" hx-target="#progression-list" hx-swap="innerHTML" hx-trigger="load" style="display:none"></div>""",
+            $"""<p style="color:var(--wa-color-success-600)">{WebUtility.HtmlEncode(message)}</p>""" + refresh,
             "text/html");
 }

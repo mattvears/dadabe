@@ -1,0 +1,50 @@
+{
+  "slug": "breezin",
+  "name": "Breezin'",
+  "tuning": "STANDARD",
+  "key": "D major",
+  "sections": [
+    {
+      "id": "b2e0a001",
+      "name": "A",
+      "slots": [
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null }
+      ]
+    },
+    {
+      "id": "b2e0a002",
+      "name": "B",
+      "slots": [
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null }
+      ]
+    },
+    {
+      "id": "b2e0a003",
+      "name": "A",
+      "slots": [
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Dmaj7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Em7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "A7", "bars": 1, "voicing": null, "pinnedUnder": null }
+      ]
+    }
+  ]
+}

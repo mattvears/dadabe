@@ -26,7 +26,7 @@
                             sol.Steps.Select(st => new
                             {
                                 symbol = st.Chord,
-                                bars = st.Bars,
+                                beats = st.Beats,
                                 comfortPct = st.ComfortPct,
                                 structure = st.Structure,
                                 positions = st.Positions!.Select(p => new { @string = p.String, fret = p.Fret, muted = p.Muted, open = p.Open }),

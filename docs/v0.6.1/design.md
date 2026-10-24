@@ -1,28 +1,21 @@
-# Dadabe v0.6.1 — Design doc: chord inversions & open-position comfort modeling
+# Dadabe v0.6.1 — Design doc: chord inversions
 
 ## Overview
 
-Two independent asks landed as scratch prompts in this directory
-(`inversions-prompt.md`, `hand-model-prompt.md`) rather than as design work, so this
-document is the design pass over both before either gets built. (`inversions-prompt.md`
-says "v0.5.4 design document" — there is no such file; v0.5.4 was never cut, and the
-prompt's own title line and the sibling `hand-model-prompt.md` both say v0.6.1. Treated
-as a slip and filed here, next to `bugs.md`, where the rest of this release's notes live.)
+This document is the design pass over relative chord inversions, filed here next to
+`bugs.md`, where the rest of this release's notes live.
 
-1. **Relative chord inversions (D58)** — today a voicing's bass note is either
-   whatever the search happens to find, or an *absolute* pitch typed via slash-chord
-   syntax (`C/E`). Nothing lets a caller ask for "the first inversion" without already
-   knowing which letter that is, and nothing labels which inversion a voicing turned
-   out to be once found.
-2. **Open-position comfort & resonance modeling (D59, extends D54)** — the D54
-   biomechanics penalties (v0.5.3) score how hard a shape is to *fret*; they don't
-   credit what a shape gets for free by using open strings, and they don't model
-   acoustics at all. This section audits which of the six criteria in
-   `hand-model-prompt.md` are already covered, which are covered but under-weighted,
-   and which need a new, separate score rather than more terms jammed into `Comfort`.
+**Relative chord inversions (D58)** — today a voicing's bass note is either whatever
+the search happens to find, or an *absolute* pitch typed via slash-chord syntax
+(`C/E`). Nothing lets a caller ask for "the first inversion" without already knowing
+which letter that is, and nothing labels which inversion a voicing turned out to be
+once found.
 
-Decisions continue from D57 (`chord-grammar.md` — `sus4` as a modifier). New decisions
-here are D58 and D59.
+(Open-position comfort modeling was originally drafted alongside this as a second,
+independent ask — it has since moved to its own document, `docs/v0.6.3/design.md`.)
+
+Decisions continue from D57 (`chord-grammar.md` — `sus4` as a modifier). The new
+decision here is D58.
 
 ---
 
@@ -263,156 +256,7 @@ Same three layers `RequireRoot` already touches:
 
 ---
 
-## 2. Open-position ("cowboy chord") comfort & resonance modeling (D59, extends D54)
-
-### 2.1 What D54 already covers
-
-`Voicing.ComputeComfort` (v0.5.3, D54) is a deduction-only model starting at `1.0`:
-span, interior/isolated mutes, barre cost, lowest-fret, plus the four biomechanics
-rules (hand-angle, tendon-interdependence, arch, abduction). Auditing it against each
-criterion in `hand-model-prompt.md`:
-
-| Criterion | Status |
-| --- | --- |
-| Neutral wrist angle, frets 1–3 | **Partially covered.** `- 0.05 * (lowestFret/maxFret)` rewards low frets, but linearly and weakly, and it only looks at the *lowest fretted* note — it does not recognize "everything in this shape sits in the neutral zone" as its own thing. |
-| Ulnar deviation / tendon strain, high-fret barres | **Covered but under-weighted.** `BarrePenalty`'s `high` term already scales barre cost up past `EasyBarreFret` (5). `HighBarreSurcharge` (0.05) is small relative to `NutBarreSurcharge` (0.18) — the model currently worries far more about barring at the nut than barring in an awkward high position, which is backwards for sustained ulnar deviation. |
-| "Zero-resistance" nut clamping | **Implicitly true, not rewarded.** An open string is simply absent from `Fingering.Assignments` — it already costs nothing. But "costs nothing" and "is credited for the isometric effort a fretted equivalent would have cost" are different things, and the prompt is asking for the latter. |
-| Open-string sustain/energy | **Not covered.** `Comfort` has no acoustic dimension at all. |
-| Sympathetic resonance / harmonic clarity | **Not covered, and not fully representable.** See 2.5. |
-
-### 2.2 Comfort adjustments (biomechanics — extends D54, same function)
-
-Three changes to `ComputeComfort`/`BarrePenalty`, all deductions or bonuses on the
-existing `Comfort` scale — these stay biomechanical, so they belong in the existing
-function rather than a new one:
-
-```csharp
-// Voicing.cs — new constants alongside the existing D54 ones
-/// <summary>Flat bonus when every fretted note sits in the neutral-wrist zone (frets 1-3).</summary>
-private const double NeutralZoneBonus = 0.05;
-
-/// <summary>Bonus per open string, crediting the nut's clamping force against isometric index-finger strain.</summary>
-private const double OpenStringBonusPerString = 0.015;
-
-/// <summary>Cap on the total open-string bonus — reward the advantage without letting an all-open chord dominate comparisons against genuinely harder shapes elsewhere in a result set.</summary>
-private const double OpenStringBonusCap = 0.06;
-```
-
-1. **Neutral-zone bonus.** In `ComputeComfort`, when `highestFret > 0 && highestFret <=
-   3`, add `NeutralZoneBonus` outright, rather than relying solely on the existing
-   linear `lowestFret` term. This is what makes a first-position `E`, `A`, or `C` shape
-   score distinctly better than the linear span/fret terms alone would credit — the
-   claim in the prompt is specifically that this zone is *qualitatively* different
-   (straight wrist), not just quantitatively lower on a continuous scale.
-2. **Open-string bonus.** Add `Math.Min(OpenStringBonusPerString * OpenStrings,
-   OpenStringBonusCap)`. This is the explicit form of "the nut absorbs the clamping
-   force" — today that advantage only shows up as an *absence* of penalty; this makes
-   it a present, comparison-visible reward, which is the actual ask in the prompt
-   ("verify comfort scoring **rewards**...", not "verify it doesn't penalize").
-3. **Rebalance the barre-height surcharge.** `HighBarreSurcharge` (0.05) is smaller
-   than the nut surcharge for a reason that no longer fully holds once ulnar deviation
-   is taken seriously as its own failure mode distinct from nut-tightness. Recommend
-   raising it to **0.10** and, more importantly, scaling it by span the same way
-   `WideBarreSurcharge` scales by width — a high partial barre is routine, a high
-   *wide* barre under sustained flexor tension is the case the prompt is actually
-   flagging:
-   ```csharp
-   var high = HighBarreSurcharge * Math.Clamp(
-       (barre.Fret - EasyBarreFret) / (double)Math.Max(1, maxFret - EasyBarreFret), 0.0, 1.0)
-       * (1.0 + 0.5 * Math.Clamp((width - 2) / 4.0, 0.0, 1.0));
-   ```
-
-All three are additive/small and clamp-compatible with the existing `Math.Clamp(raw,
-0.0, 1.0)` at the end of `ComputeComfort` — no change to that clamp or to the function
-signature (bonuses just make `raw` larger before the same clamp applies).
-
-### 2.3 A new, separate score: `Resonance` — don't fold acoustics into `Comfort`
-
-The string-physics/acoustics half of the prompt is a **different axis** than comfort:
-`Comfort` answers "can my hand do this comfortably," and sustain/resonance answers
-"does this sound good." Conflating them would mean two chords with identical fretting
-difficulty — one all barre-chord clones with heavy string damping, one open and
-ringing — get the same score for reasons that have nothing to do with each other,
-which makes `Comfort` less legible for *both* purposes.
-
-`Voicing` already has exactly this separation as precedent: `Structure` (what shape
-this is) and `Functions` (what role it plays) are deliberately independent fields,
-with the doc comment noting `Functions` is "empty in v1; v2 will populate" rather than
-being crammed into `Structure`. `Resonance` should follow the same pattern — a new,
-independent, derived property, not more terms inside `ComputeComfort`:
-
-```csharp
-// Voicing.cs
-/// <summary>
-/// Acoustic-quality score (D59), independent of Comfort: rewards open-string
-/// sustain and wide bass-to-treble spread. Distinct from Comfort — a voicing
-/// can be physically awkward and acoustically rich, or easy and thin, and the
-/// two facts should stay separately visible rather than merged into one
-/// number neither describes well.
-/// </summary>
-public double Resonance
-{
-    get
-    {
-        var stringCount = Positions.Length;
-        if (stringCount == 0) { return 0.0; }
-
-        var openRatio = (double)OpenStrings / stringCount;
-        var openTerm = OpenStringSustainWeight * openRatio;
-
-        var spreadTerm = 0.0;
-        if (BassNote is { } bass && TopNote is { } top && top.Midi > bass.Midi)
-        {
-            var semitoneSpread = top.Midi - bass.Midi;
-            spreadTerm = SpreadWeight * Math.Clamp((semitoneSpread - 12) / 24.0, 0.0, 1.0);
-        }
-
-        return Math.Clamp(openTerm + spreadTerm, 0.0, 1.0);
-    }
-}
-
-private const double OpenStringSustainWeight = 0.6;
-private const double SpreadWeight = 0.4;
-```
-
-Both terms are pure functions of `Positions` — already stored — so like `Inversion`,
-this needs **no constructor change and no `VoicingSearch` change**; it's a derived
-property from day one.
-
-### 2.4 Data model / API / UI changes for `Resonance`
-
-| Layer | Change |
-| --- | --- |
-| `Mappings.cs` `ToDto` | `VoicingDto` gains `Resonance` (`double`, rounded to 4 places, matching how `Comfort` is mapped). |
-| `schemas/voicings.schema.json` | `$defs.voicing` gains required `"resonance": {"type": "number", "minimum": 0, "maximum": 1}`. |
-| `Dadabe.Cli/Commands/VoicingsCommand.cs` | Follows the existing `minComfort` pattern exactly: a `minResonance` post-search filter parameter (not a `SearchParams` field — like `minComfort`, it's applied after the memoized search, so it doesn't churn the memo key). |
-| `Models.cs` | `VoicingRow`/`VoicingFragmentRow` gain `ResonancePct` (`int`), mirroring `ComfortPct`. |
-| `VoicingOptionsFields.cshtml` | New `wa-input` "Min resonance %" next to the existing "Min comfort %" field. |
-| `VoicingsResult.cshtml` / `VoicingFragment.cshtml` | New `Resonance` column next to `Comfort`. |
-
-### 2.5 Open questions / future work
-
-- **[OQ] Sympathetic resonance from unstruck strings is not representable today.**
-  `FretPosition` is binary — `Muted` or sounding a fret/open — there is no third state
-  for "not part of the chord, not deliberately deadened, left free to ring
-  sympathetically." A closed-voicing barre chord high on the neck with the low strings
-  simply not struck (not muted, not sounded) is exactly the case real guitarists mean
-  by sympathetic resonance, and the current model has no slot to represent it — every
-  string is accounted for as one or the other. `Resonance` above approximates the
-  effect via `OpenStrings` ratio and pitch spread rather than modeling true
-  sympathetic ringing, which would need a `FretPosition` third state (`Free`?) plus
-  reachability changes to populate it, and is out of scope for this release. Flagged
-  the same way `Functions` was in D24/E8 — a real gap, deliberately deferred rather
-  than silently ignored.
-- **[OQ]** Exact constants above (`NeutralZoneBonus`, `OpenStringBonusPerString`,
-  weights in `Resonance`) are first-pass estimates in the same spirit as D54's
-  original constants — they should be tuned against a corpus of known-good open
-  voicings (E, A, C, D, G major/minor in standard tuning) the way D54's four rules
-  were validated, not treated as final.
-
----
-
-## 3. Step-by-step implementation plan
+## 2. Step-by-step implementation plan
 
 1. **`ChordSpec.NaturalToneOrder`** (§1.3) — add the property; unit tests over a
    triad, a seventh chord, and a chord with a foreign slash bass (confirm the foreign
@@ -427,33 +271,22 @@ property from day one.
    constructor change. Unit tests: root position, each inversion of a seventh chord,
    an all-muted voicing (`Inversion` is `null`), a slash-bass voicing (label reads
    `"slash (D)"` style).
-5. **`Voicing.Resonance`** (§2.3) — derived property; unit tests on a fully-open chord
-   (high), a closed barre-chord voicing (low), and a wide-spread rootless shell.
-6. **`Voicing.ComputeComfort` adjustments** (§2.2) — neutral-zone bonus, open-string
-   bonus, rebalanced `HighBarreSurcharge`; update/extend existing D54 comfort unit
-   tests, since the rebalance changes expected values for existing barre-chord fixtures
-   — re-run and re-baseline `tests/Dadabe.Fretboard.Tests` before merging.
-7. **CLI**: `--inversion` option on `voicings` and `voice-lead` (`Program.cs`); wire to
-   `SearchParams.RequireInversion`. `minResonance` option on `voicings`, applied as a
-   post-search filter in `VoicingsCommand.Run` next to `minComfort`.
-8. **`Mappings.cs`**: `VoicingDto` gains `Inversion`, `InversionLabel`, `Resonance`.
-9. **`schemas/voicings.schema.json`**: add the four new required properties
-   (`inversion`, `inversionLabel`, `resonance` — `minResonance`/`inversion` request
-   params are `input`, not `data`, and don't need a schema change since `input` is
-   typed as an open `object`). Run schema validation (`--validate-schema`) against a
-   sample voicings response before merging.
-10. **Editor**: `VoicingRoutes.cs` parses `inversion`/`minResonance` from the form;
-    `SongHandResolver`/`SongService` are untouched (both are per-song *hand-model*
-    overrides, not per-search params — inversion and resonance are request-scoped,
-    not song-scoped).
-11. **Editor UI**: `VoicingOptionsFields.cshtml` gets the inversion `wa-select` and
-    "Min resonance %" input; `Models.cs` row types gain the new fields;
-    `VoicingsResult.cshtml`/`VoicingFragment.cshtml` get the two new table columns.
-12. **Manual verification**: run the Editor, search a seventh chord with each
+5. **CLI**: `--inversion` option on `voicings` and `voice-lead` (`Program.cs`); wire to
+   `SearchParams.RequireInversion`.
+6. **`Mappings.cs`**: `VoicingDto` gains `Inversion`, `InversionLabel`.
+7. **`schemas/voicings.schema.json`**: add the two new required properties
+   (`inversion`, `inversionLabel` — the `inversion` request param is `input`, not
+   `data`, and doesn't need a schema change since `input` is typed as an open
+   `object`). Run schema validation (`--validate-schema`) against a sample voicings
+   response before merging.
+8. **Editor**: `VoicingRoutes.cs` parses `inversion` from the form; `SongHandResolver`/
+   `SongService` are untouched (both are per-song *hand-model* overrides, not
+   per-search params — inversion is request-scoped, not song-scoped).
+9. **Editor UI**: `VoicingOptionsFields.cshtml` gets the inversion `wa-select`;
+   `Models.cs` row types gain the new field; `VoicingsResult.cshtml`/
+   `VoicingFragment.cshtml` get the new table column.
+10. **Manual verification**: run the Editor, search a seventh chord with each
     `--inversion`/dropdown value and confirm the returned voicings' `InversionLabel`
-    matches what was requested; search a first-position open chord (`E`, `A`, `C`,
-    `D`, `G`) and confirm `Resonance` and the neutral-zone `Comfort` bonus both read
-    high relative to an equivalent barre voicing of the same chord further up the neck.
-13. **Docs**: fold this document's decisions into `docs/chord-grammar.md` (a short
-    cross-reference note, the way D57 references the strict/loose split) and close out
-    `inversions-prompt.md`/`hand-model-prompt.md` as consumed once both ship.
+    matches what was requested.
+11. **Docs**: fold this document's decision into `docs/chord-grammar.md` (a short
+    cross-reference note, the way D57 references the strict/loose split).

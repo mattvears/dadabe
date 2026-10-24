@@ -25,6 +25,33 @@ else
                     title="Transform">
               <wa-icon name="shuffle"></wa-icon>
             </wa-button>
+            <wa-button size="small" variant="brand" appearance="outlined"
+                    hx-get="/progressions/@p.Slug/plr"
+                    hx-target="#main-content"
+                    hx-select="#page-body"
+                    hx-swap="innerHTML"
+                    hx-push-url="true"
+                    title="PLR graph">
+              <wa-icon name="diagram-project"></wa-icon>
+            </wa-button>
+            <wa-button size="small" variant="brand" appearance="outlined"
+                    hx-get="/progressions/@p.Slug/modes"
+                    hx-target="#main-content"
+                    hx-select="#page-body"
+                    hx-swap="innerHTML"
+                    hx-push-url="true"
+                    title="Modal interchange grid">
+              <wa-icon name="table-cells"></wa-icon>
+            </wa-button>
+            <wa-button size="small" variant="brand" appearance="outlined"
+                    hx-get="/progressions/@p.Slug/tonnetz"
+                    hx-target="#main-content"
+                    hx-select="#page-body"
+                    hx-swap="innerHTML"
+                    hx-push-url="true"
+                    title="Tonnetz path">
+              <wa-icon name="circle-nodes"></wa-icon>
+            </wa-button>
             <wa-button size="small" variant="neutral"
                     hx-get="/api/progressions/@p.Slug/edit"
                     hx-target="#dialog-container"

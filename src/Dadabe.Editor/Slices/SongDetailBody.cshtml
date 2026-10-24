@@ -61,19 +61,51 @@
                     @(sv.PositionRange is not null ? $" · {sv.PositionRange}" : "")
                     @(sv.HardestChordLabel is not null ? $" · hardest: {sv.HardestChordLabel}" : "")
                 </span>
+                <span class="no-wrap">
+                @if (total > 0)
+                {
+                    <span class="section-views">
+                        <wa-button size="small" variant="brand" appearance="outlined"
+                                hx-get="/api/songs/@song.Slug/sections/@sec.Id/transform"
+                                hx-target="#dialog-container"
+                                hx-swap="innerHTML"
+                                title="Transform">
+                            <wa-icon name="shuffle"></wa-icon>
+                        </wa-button>
+                        <wa-button size="small" variant="brand" appearance="outlined"
+                                hx-get="/songs/@song.Slug/sections/@sec.Id/plr"
+                                hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true"
+                                title="PLR graph">
+                            <wa-icon name="diagram-project"></wa-icon>
+                        </wa-button>
+                        <wa-button size="small" variant="brand" appearance="outlined"
+                                hx-get="/songs/@song.Slug/sections/@sec.Id/modes"
+                                hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true"
+                                title="Modal interchange grid">
+                            <wa-icon name="table-cells"></wa-icon>
+                        </wa-button>
+                        <wa-button size="small" variant="brand" appearance="outlined"
+                                hx-get="/songs/@song.Slug/sections/@sec.Id/tonnetz"
+                                hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true"
+                                title="Tonnetz path">
+                            <wa-icon name="circle-nodes"></wa-icon>
+                        </wa-button>
+                    </span>
+                }
                 <wa-button size="small" variant="danger"
                         hx-delete="/api/songs/@song.Slug/sections/@sec.Id"
                         hx-target="#song-detail-body" hx-swap="outerHTML"
                         hx-confirm="Delete section '@sec.Name'?">
                     <wa-icon name="trash"></wa-icon>
                 </wa-button>
+                </span>
             </div>
 
             @if (total > 0)
             {
                 <table>
                     <thead>
-                        <tr><th>#</th><th>Chord</th><th>Bars</th><th>Voicing</th><th>Comfort</th><th>Diagram</th><th></th></tr>
+                        <tr><th>#</th><th>Chord</th><th>Length</th><th>Voicing</th><th>Comfort</th><th>Diagram</th><th></th></tr>
                     </thead>
                     <tbody>
                         @foreach (var slotView in sv.Slots)
@@ -81,8 +113,28 @@
                             var slot = slotView.Slot;
                             <tr>
                                 <td>@(slotView.Index + 1)</td>
-                                <td><code>@slot.Symbol</code></td>
-                                <td>@slot.Bars</td>
+                                <td>
+                                    @if (slot.Voicing is null)
+                                    {
+                                        <code class="chord-link"
+                                              onclick="window.goToVoicingsForChord('@song.Slug','@sec.Id','@slot.Symbol')"
+                                              title="Find and pin a voicing for @slot.Symbol">@slot.Symbol</code>
+                                    }
+                                    else
+                                    {
+                                        <code>@slot.Symbol</code>
+                                    }
+                                </td>
+                                <td class="no-wrap">
+                                    <form class="slot-beats-form" hx-put="/api/songs/@song.Slug/sections/@sec.Id/slots/@slotView.Index/beats"
+                                          hx-trigger="change, submit" hx-target="#song-detail-body" hx-swap="outerHTML"
+                                          hx-vals='js:{"beats": document.getElementById("beats-@sec.Id-@slotView.Index").value}'>
+                                        @* Live .value, not FormData: a wa-input's form value can lag its change event (see collectVoicingOptions in app.js). *@
+                                        <wa-input id="beats-@sec.Id-@slotView.Index" name="beats" type="number" value="@slot.Beats" min="1" size="small" style="width:80px"
+                                                  title="Length in beats (@song.EffectiveBeatsPerBar per bar)"></wa-input>
+                                        <span class="form-hint">@song.DurationLabel(slot.Beats)</span>
+                                    </form>
+                                </td>
                                 <td>
                                     @if (slot.Voicing is null)
                                     {
@@ -108,9 +160,19 @@
                                     }
                                 </td>
                                 <td class="no-wrap">
+                                    @if (slot.Voicing is not null)
+                                    {
+                                        <wa-button size="small" variant="neutral"
+                                                hx-delete="/api/songs/@song.Slug/sections/@sec.Id/slots/@slotView.Index/voicing"
+                                                hx-target="#song-detail-body" hx-swap="outerHTML"
+                                                title="Unpin this voicing (keeps the chord in the section)">
+                                            <wa-icon name="thumbtack-slash"></wa-icon>
+                                        </wa-button>
+                                    }
                                     <wa-button size="small" variant="neutral"
                                             hx-delete="/api/songs/@song.Slug/sections/@sec.Id/slots/@slotView.Index"
-                                            hx-target="#song-detail-body" hx-swap="outerHTML">
+                                            hx-target="#song-detail-body" hx-swap="outerHTML"
+                                            title="Remove this chord from the section">
                                         <wa-icon name="xmark"></wa-icon>
                                     </wa-button>
                                 </td>
@@ -135,12 +197,12 @@
             <div class="form-row" style="margin-top:0.5rem">
                 <form hx-post="/api/songs/@song.Slug/sections/@sec.Id/slots" hx-target="#song-detail-body" hx-swap="outerHTML" class="form-row">
                     <wa-input name="symbol" placeholder="Add chord, e.g. Dm7" size="small" style="width:140px"></wa-input>
-                    <wa-input name="bars" type="number" value="1" min="1" size="small" style="width:70px"></wa-input>
+                    <wa-input name="beats" type="number" value="@song.EffectiveBeatsPerBar" min="1" size="small" style="width:80px" title="Length in beats"></wa-input>
                     <wa-button type="submit" size="small" variant="neutral">Add</wa-button>
                 </form>
 
                 <form hx-post="/api/songs/@song.Slug/sections/@sec.Id/fill" hx-target="#song-detail-body" hx-swap="outerHTML"
-                      hx-include="#song-voicing-options">
+                      hx-vals='js:{...window.collectVoicingOptions("song-voicing-options")}'>
                     <wa-button type="submit" size="small" variant="brand">
                         <wa-icon slot="prefix" name="wand-magic-sparkles"></wa-icon> Fill unpinned
                     </wa-button>

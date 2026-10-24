@@ -132,4 +132,34 @@ public class ProgramTests
             if (File.Exists(path)) { File.Delete(path); }
         }
     }
+
+    [Fact]
+    public void Inversion_flag_reaches_SearchParams_and_filters_to_the_requested_inversion()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "dadabe-prog-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Run("voicings", "Cmaj7", "--tuning", "STANDARD", "--inversion", "1", "--out", path).Should().Be(0);
+            var voicings = JsonNode.Parse(File.ReadAllText(path))!["data"]!["voicings"]!.AsArray();
+            voicings.Should().NotBeEmpty();
+            voicings.Should().OnlyContain(v => v!["inversion"]!.GetValue<int?>() == 1);
+            voicings.Should().OnlyContain(v => v!["inversionLabel"]!.GetValue<string>() == "1st inversion");
+        }
+        finally
+        {
+            if (File.Exists(path)) { File.Delete(path); }
+        }
+    }
+
+    [Fact]
+    public void Inversion_flag_combined_with_a_slash_chord_returns_exit_one()
+    {
+        Run("voicings", "C/E", "--tuning", "STANDARD", "--inversion", "1", "--out", "ignored.json").Should().Be(1);
+    }
+
+    [Fact]
+    public void Inversion_flag_out_of_range_for_the_chord_returns_exit_one()
+    {
+        Run("voicings", "C", "--tuning", "STANDARD", "--inversion", "3", "--out", "ignored.json").Should().Be(1);
+    }
 }

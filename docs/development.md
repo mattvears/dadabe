@@ -38,12 +38,15 @@ dotnet run --project src/Dadabe.Editor
 Serves the Web Awesome UI at `http://localhost:5044` (see
 `src/Dadabe.Editor/Properties/launchSettings.json` for the HTTPS profile).
 
-- **Data location.** By default the Editor reads/writes JSON under
-  `src/Dadabe.Editor/data/` — the same directory tracked in git, seeded with
-  sample songs/progressions/predictions. Manual UI testing mutates those files
-  in place (there's no seed/scratch separation yet — see `docs/v0.5.3/bugs.md`
-  if you want to fix that). To point the Editor at a throwaway directory
-  instead, set `DataRoot`:
+- **Data location.** By default the Editor reads/writes JSON in a per-user
+  directory outside the repo — `%LOCALAPPDATA%\Dadabe\data` on Windows,
+  `~/.local/share/Dadabe/data` on Linux, `~/Library/Application Support/Dadabe/data`
+  on macOS. The tracked `src/Dadabe.Editor/data/` is **seed content only**: it's
+  copied to the build output and copied once into the per-user directory the
+  first time it doesn't exist (`DataStore.SeedIfMissing`). Later changes to the
+  seed don't overwrite your data; delete the per-user directory to reseed. To
+  point the Editor at a different directory instead, set `DataRoot` (an explicit
+  `DataRoot` is used as-is, never seeded):
 
   ```sh
   dotnet run --project src/Dadabe.Editor -- --DataRoot=/path/to/scratch-data

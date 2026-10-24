@@ -1,3 +1,4 @@
+using Dadabe.Core.Transform;
 using Dadabe.Editor.Services;
 
 namespace Dadabe.Editor.Slices;
@@ -36,7 +37,8 @@ public sealed record VoicingFragmentModel(
 public sealed record VoicingFragmentRow(
     string AsciiNotation,
     string Structure,
-    int ComfortPct);
+    int ComfortPct,
+    string InversionLabel);
 
 public sealed record PredictionCandidate(string Chord, double Score);
 
@@ -49,7 +51,8 @@ public sealed record ReferenceIndexModel(
 
 public sealed record VoicingsIndexModel(
     IReadOnlyList<string> EmbeddedTunings,
-    IReadOnlyList<TuningModel> SavedTunings);
+    IReadOnlyList<TuningModel> SavedTunings,
+    string? PrefillChord = null);
 
 /// <param name="Notice">
 /// Non-fatal message shown above the results — the request was valid but
@@ -84,7 +87,8 @@ public sealed record VoicingRow(
     string AsciiNotation,
     string Notes,
     string Intervals,
-    ChordDiagram Diagram);
+    ChordDiagram Diagram,
+    string InversionLabel);
 
 public sealed record ChordDiagram(
     IReadOnlyList<ChordDiagramString> Strings,
@@ -129,7 +133,7 @@ public sealed record VoiceLeadStepRow(
     int? TransitionDistance,
     IReadOnlyList<VoiceMoveRow>? Moves = null,
     ChordDiagram? Diagram = null,
-    int Bars = 1,
+    int Beats = SongModel.DefaultBeatsPerBar,
     IReadOnlyList<VoiceLeadPositionRow>? Positions = null);
 
 /// <summary>Raw fret positions behind a step's voicing — carried so the result can be applied back to a song section (D57 bug #6).</summary>
@@ -169,10 +173,11 @@ public sealed record SongChartModel(
     string? KeyDisplay,
     IReadOnlyList<SectionViewModel> Sections);
 
-public sealed record TransformPanelModel(ProgressionModel Progression);
+/// <param name="Progression">The chords to transform — a saved progression, or a song section's chords wrapped as one.</param>
+public sealed record TransformPanelModel(ProgressionModel Progression, ProgressionViewTarget Target);
 
 public sealed record TransformResultViewModel(
-    string SourceSlug,
+    ProgressionViewTarget Target,
     IReadOnlyList<DiffChordRow> Diff,
     string? KeyBefore,
     string? KeyAfter,
@@ -188,9 +193,103 @@ public sealed record TransformNoteRow(int? Index, string Kind, string Message);
 public sealed record PlayabilityViewModel(int WorstComfortPct, int TotalDistance, int MinFret, int MaxFret, IReadOnlyList<string> Unplayable);
 
 public sealed record TransformExploreModel(
-    string SourceSlug,
+    ProgressionViewTarget Target,
     IReadOnlyList<TransformExploreRow> Results);
 
 public sealed record TransformExploreRow(
     string Type, string DisplayName, IReadOnlyList<string> Chords,
     PlayabilityViewModel? Playability, int NoteCount);
+
+/// <summary>
+/// A progression's PLR neighborhood laid out for an inline SVG (D48). All
+/// coordinates are absolute pixels within a <see cref="Width"/> × <see cref="Height"/>
+/// viewBox; node positions are centers. The progression runs top to bottom.
+/// </summary>
+public sealed record PlrGraphModel(
+    string ProgressionName,
+    ProgressionViewTarget Target,
+    int Width,
+    int Height,
+    double LegendY,
+    IReadOnlyList<PlrChordNode> Chords,
+    IReadOnlyList<PlrStepEdge> Steps,
+    IReadOnlyList<PlrNeighborNode> Neighbors);
+
+/// <summary>One chord of the progression. <see cref="Note"/> explains why it has no neighbors, when it has none.</summary>
+public sealed record PlrChordNode(string Symbol, double X, double Y, double Width, string? Note);
+
+/// <summary>
+/// Downward arrow from chord <see cref="From"/> to the next. <see cref="Path"/>
+/// is the shortest P/L/R word between them (null when either has no
+/// major/minor core); <see cref="Op"/> is set when that word is a single P, L or R.
+/// </summary>
+public sealed record PlrStepEdge(int From, double X, double Y1, double Y2, string? Op, PlrPath? Path);
+
+/// <summary>
+/// The result of applying <see cref="Op"/> to chord <see cref="ChordIndex"/>,
+/// joined to it by an edge from the chord's right side to the neighbor's left.
+/// <see cref="IsNextChord"/> marks the neighbor the progression actually moves to.
+/// </summary>
+public sealed record PlrNeighborNode(
+    int ChordIndex, string Op, string Symbol, double X, double Y,
+    double EdgeFromX, double EdgeFromY, double EdgeToX, double EdgeToY, bool IsNextChord);
+
+/// <summary>
+/// A progression's modal-interchange grid page (D47). <see cref="Grid"/> is
+/// null when no key could be inferred and none was given; <see cref="KeyOverride"/>
+/// is the key the user picked, if any, and <see cref="KeyInvalid"/> flags key
+/// text that didn't parse (the inferred key is used instead).
+/// </summary>
+public sealed record ModalGridPageModel(
+    string ProgressionName,
+    ProgressionViewTarget Target,
+    IReadOnlyList<ModalColumnModel> Columns,
+    ModalGrid? Grid,
+    string? KeyOverride,
+    bool KeyInvalid);
+
+/// <summary>
+/// One chord's column. <see cref="GridIndex"/> is its index into the grid's
+/// cells (null when it didn't parse); <see cref="Numeral"/> is its scale
+/// degree in the key as a roman numeral, lowercase for minor, "—" out of key.
+/// </summary>
+public sealed record ModalColumnModel(string Symbol, int? GridIndex, string Numeral, string? Note);
+
+/// <summary>
+/// A progression drawn as a path on the Tonnetz (D48). Coordinates are
+/// absolute pixels within a <see cref="Width"/> × <see cref="Height"/> viewBox;
+/// both are 0 when no chord has a major/minor triad core. <see cref="Chords"/>
+/// lists every chord, with a note on those left off the lattice.
+/// </summary>
+public sealed record TonnetzModel(
+    string ProgressionName,
+    ProgressionViewTarget Target,
+    int Width,
+    int Height,
+    IReadOnlyList<TonnetzPoint> Points,
+    IReadOnlyList<TonnetzEdge> Edges,
+    IReadOnlyList<TonnetzTriangle> Triangles,
+    IReadOnlyList<TonnetzSegment> Segments,
+    IReadOnlyList<TonnetzChord> Chords);
+
+/// <summary>A lattice point and the pitch class it holds.</summary>
+public sealed record TonnetzPoint(double X, double Y, string Name);
+
+/// <summary>A lattice edge: a fifth, major third or minor third between two points.</summary>
+public sealed record TonnetzEdge(double X1, double Y1, double X2, double Y2);
+
+/// <summary>
+/// A triad the progression visits, as an SVG <c>points</c> list. <see cref="Steps"/>
+/// are the 0-based chord indices that land on it (more than one when it is revisited).
+/// </summary>
+public sealed record TonnetzTriangle(string Triad, bool IsMinor, string SvgPoints, double Cx, double Cy, IReadOnlyList<int> Steps, string Title);
+
+/// <summary>
+/// The move from chord <see cref="From"/> to chord <see cref="To"/>, centroid to centroid.
+/// <see cref="Word"/> is its shortest P/L/R path; <see cref="SkipsChords"/> marks a
+/// move across chords that aren't on the lattice.
+/// </summary>
+public sealed record TonnetzSegment(int From, int To, double X1, double Y1, double X2, double Y2, string? Word, bool SkipsChords);
+
+/// <summary>One chord of the progression; <see cref="Note"/> says why it isn't on the lattice, when it isn't.</summary>
+public sealed record TonnetzChord(string Symbol, string? Note);

@@ -122,6 +122,60 @@ public class SongServiceTests : IDisposable
     }
 
     [Fact]
+    public void ReplaceSectionChords_keeps_lengths_and_only_the_pins_of_unchanged_chords()
+    {
+        _songs.Create("Replace", null, null, null);
+        var (_, _, section) = _songs.AddSection("replace", "A");
+        _songs.AppendSlots("replace", section!.Id, ["C", "F", "G"], beatsPerSlot: 2);
+        var voicing = new PinnedVoicing([new PinnedPosition(0, 3, false, false)], 90, "triad");
+        var provenance = new PinProvenance(1, "DADABE", "hash-1");
+        _songs.PinSlot("replace", section.Id, "C", null, voicing, provenance, slotIndex: 0);
+        _songs.PinSlot("replace", section.Id, "F", null, voicing, provenance, slotIndex: 1);
+
+        var (ok, error) = _songs.ReplaceSectionChords("replace", section.Id, ["C", "Fm", "G", "Am"]);
+
+        ok.Should().BeTrue(error);
+        var slots = _songs.Get("replace")!.Sections.Single().Slots;
+        slots.Select(s => s.Symbol).Should().Equal("C", "Fm", "G", "Am");
+        slots.Select(s => s.Beats).Should().Equal(2, 2, 2, SongModel.DefaultBeatsPerBar);
+        slots[0].Voicing.Should().NotBeNull("C is unchanged, so its pinned shape still fits");
+        slots[1].Voicing.Should().BeNull("F became Fm, so the F shape no longer applies");
+        slots[1].PinnedUnder.Should().BeNull();
+    }
+
+    [Fact]
+    public void SetSlotBeats_changes_only_the_length()
+    {
+        _songs.Create("Beats", null, null, null);
+        var (_, _, section) = _songs.AddSection("beats", "A");
+        var voicing = new PinnedVoicing([new PinnedPosition(0, 3, false, false)], 90, "triad");
+        _songs.PinSlot("beats", section!.Id, "C", 4, voicing, new PinProvenance(1, "DADABE", "hash-1"));
+
+        var (ok, error) = _songs.SetSlotBeats("beats", section.Id, 0, 2);
+
+        ok.Should().BeTrue(error);
+        var slot = _songs.Get("beats")!.Sections.Single().Slots.Single();
+        slot.Beats.Should().Be(2);
+        slot.Symbol.Should().Be("C");
+        slot.Voicing.Should().NotBeNull();
+        _songs.SetSlotBeats("beats", section.Id, 0, 0).ok.Should().BeFalse();
+        _songs.SetSlotBeats("beats", section.Id, 5, 2).ok.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SectionAsProgression_carries_the_section_chords_in_order()
+    {
+        var song = new SongModel("s", "Song", null, null, 96, null,
+            [new SongSection("abc", "Verse", [new SongSlot("Am", 4, null, null), new SongSlot("E7", 2, null, null)])]);
+
+        var progression = SongService.SectionAsProgression(song, song.Sections[0]);
+
+        progression.Chords.Should().Equal("Am", "E7");
+        progression.Name.Should().Be("Song — Verse");
+        progression.Tempo.Should().Be(96);
+    }
+
+    [Fact]
     public void PinSlot_appends_when_no_unpinned_slot_matches()
     {
         _songs.Create("Append", null, null, null);
@@ -146,7 +200,7 @@ public class SongServiceTests : IDisposable
         _songs.PinSlot("prov", section!.Id, "C", 2, voicing, provenance);
 
         var slot = _songs.Get("prov")!.Sections.Single().Slots.Single();
-        slot.Bars.Should().Be(2);
+        slot.Beats.Should().Be(2);
         slot.PinnedUnder.Should().NotBeNull();
         slot.PinnedUnder!.ModelVersion.Should().Be(1);
         slot.PinnedUnder.Tuning.Should().Be("DADABE");
@@ -165,5 +219,53 @@ public class SongServiceTests : IDisposable
 
         _songs.DeleteSection("remove", section.Id).ok.Should().BeTrue();
         _songs.Get("remove")!.Sections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Legacy_bars_migrate_to_beats_in_the_songs_metre_and_are_not_written_back()
+    {
+        Directory.CreateDirectory(_store.SongsDir);
+        var path = Path.Combine(_store.SongsDir, "waltz.json");
+        File.WriteAllText(path, """
+            {
+              "slug": "waltz", "name": "Waltz", "beatsPerBar": 3,
+              "sections": [ { "id": "s1", "name": "A", "slots": [
+                { "symbol": "C", "bars": 2 },
+                { "symbol": "G7", "bars": 1 }
+              ] } ]
+            }
+            """);
+
+        _songs.Get("waltz")!.Sections.Single().Slots.Select(s => s.Beats).Should().Equal(6, 3);
+
+        // Any write persists the migrated form: beats, no bars.
+        _songs.AddSection("waltz", "B");
+        var saved = File.ReadAllText(path);
+        saved.Should().Contain("\"beats\": 6").And.NotContain("\"bars\"");
+    }
+
+    [Fact]
+    public void A_slot_added_without_a_length_lasts_one_bar_of_the_songs_metre()
+    {
+        _songs.Create("Three Four", "DADABE", null, null, beatsPerBar: 3);
+        var (_, _, section) = _songs.AddSection("three-four", "A");
+
+        _songs.AppendSlots("three-four", section!.Id, ["C"]);
+        _songs.AppendSlots("three-four", section.Id, ["G7"], beatsPerSlot: 2);
+
+        _songs.Get("three-four")!.Sections.Single().Slots.Select(s => s.Beats).Should().Equal(3, 2);
+    }
+
+    [Theory]
+    [InlineData(4, 4, "1 bar")]
+    [InlineData(8, 4, "2 bars")]
+    [InlineData(2, 4, "2 beats")]
+    [InlineData(1, 4, "1 beat")]
+    [InlineData(6, 3, "2 bars")]
+    [InlineData(6, 4, "6 beats")]
+    public void Duration_label_uses_bars_only_when_the_beats_fill_whole_bars(int beats, int beatsPerBar, string expected)
+    {
+        var song = new SongModel("s", "S", null, null, null, null, [], beatsPerBar);
+        song.DurationLabel(beats).Should().Be(expected);
     }
 }

@@ -89,6 +89,15 @@ public static class VoicingSearch
         // the root present anyway (e.g. teaching, or just wanting the note named
         // "Fm7" to contain an actual F) opt into that stricter floor per search.
         if (p.RequireRoot) { requiredFunctions = requiredFunctions.Add("1"); }
+        // Opt-in, stricter still: every chord tone must sound, not just the
+        // structural floor in `Required` — excludes shell/drop voicings and any
+        // other form that omits a tone (e.g. the 5th). A foreign slash bass
+        // (BassFunction) is not a chord tone and is never part of this floor.
+        if (p.RequireAllTones)
+        {
+            requiredFunctions = requiredFunctions.Union(
+                spec.Tones.Where(t => t.Function != ChordSpec.BassFunction).Select(t => t.Function));
+        }
 
         Enumerate(
             perStringChoices,
@@ -235,6 +244,14 @@ public static class VoicingSearch
             return;
         }
 
+        // Relative-inversion constraint (D58): same shape of check as the slash-bass
+        // one above, keyed on function rather than pitch class.
+        if (p.RequireInversion is { } inv)
+        {
+            var targetFunction = spec.NaturalToneOrder[inv].Function;
+            if (!LowestSoundingFunctionIs(positions, targetFunction)) { return; }
+        }
+
         var structure = Classifier.Classify(positions, categories);
         if (!p.Categories.IsDefaultOrEmpty && !p.Categories.Contains(structure, StringComparer.Ordinal))
         {
@@ -288,6 +305,23 @@ public static class VoicingSearch
             }
         }
         return lowestPc == pitchClass;
+    }
+
+    /// <summary>
+    /// True when the lowest-pitched sounded position in <paramref name="positions"/>
+    /// carries <paramref name="function"/> (D58's relative-inversion constraint).
+    /// False for an all-muted candidate, which has no bass to speak of.
+    /// </summary>
+    private static bool LowestSoundingFunctionIs(ImmutableArray<FretPosition> positions, string function)
+    {
+        var lowestMidi = int.MaxValue;
+        string? lowestFn = null;
+        foreach (var p in positions)
+        {
+            if (p.Muted || p.SoundingPitch is not { } pitch) { continue; }
+            if (pitch.Midi < lowestMidi) { lowestMidi = pitch.Midi; lowestFn = p.Function; }
+        }
+        return lowestFn == function;
     }
 
     private static int ComputeSpan(ImmutableArray<FretPosition> positions)

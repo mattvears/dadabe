@@ -75,6 +75,7 @@
                 <tr>
                     <th>ASCII</th>
                     <th>Structure</th>
+                    <th>Inversion</th>
                     <th>Notes</th>
                     <th>Intervals</th>
                     <th>Comfort</th>
@@ -92,6 +93,7 @@
                         <td>
                             <abbr title="@Dadabe.Editor.Services.VoicingStructureGlossary.Describe(v.Structure)">@v.Structure</abbr>
                         </td>
+                        <td>@v.InversionLabel</td>
                         <td><code>@v.Notes</code></td>
                         <td><code>@v.Intervals</code></td>
                         <td>@v.ComfortPct%</td>
@@ -102,7 +104,7 @@
                             </details>
                         </td>
                         <td class="no-wrap">
-                            <wa-button size="small" variant="brand" appearance="outlined"
+                            <wa-button class="pin-btn" size="small" variant="brand" appearance="outlined"
                                     onclick="window.pinVoicing(this)"
                                     data-symbol="@Model.Chord"
                                     data-comfort="@v.ComfortPct"

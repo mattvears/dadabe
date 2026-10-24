@@ -34,6 +34,11 @@
             <wa-input label="Tempo (optional)" name="tempo" type="number"
                       value="@(song?.Tempo?.ToString() ?? "")" min="1" max="400"></wa-input>
         </div>
+        <div class="form-field">
+            <wa-input label="Beats per bar" name="beatsPerBar" type="number"
+                      value="@(song?.EffectiveBeatsPerBar ?? Dadabe.Editor.Services.SongModel.DefaultBeatsPerBar)" min="1" max="16"
+                      hint="Chord lengths are stored in beats; this only changes how they're grouped into bars."></wa-input>
+        </div>
 
         <div slot="footer" class="dialog-footer">
             <wa-button type="button" variant="neutral" onclick="document.getElementById('dialog-container').innerHTML=''">Cancel</wa-button>

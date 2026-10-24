@@ -17,8 +17,8 @@ public class SearchParamsTests
     [Fact]
     public void Two_separately_constructed_equal_instances_hash_identically()
     {
-        var a = new SearchParams(15, 4, 3, 6, true, true, false, ImmutableArray<string>.Empty, false);
-        var b = new SearchParams(15, 4, 3, 6, true, true, false, ImmutableArray<string>.Empty, false);
+        var a = new SearchParams(15, 4, 3, 6, true, true, false, ImmutableArray<string>.Empty, false, false, null);
+        var b = new SearchParams(15, 4, 3, 6, true, true, false, ImmutableArray<string>.Empty, false, false, null);
 
         a.ContentHash.Should().Be(b.ContentHash);
     }
@@ -32,6 +32,8 @@ public class SearchParamsTests
     [InlineData(nameof(SearchParams.AllowBarre))]
     [InlineData(nameof(SearchParams.AllowThumb))]
     [InlineData(nameof(SearchParams.RequireRoot))]
+    [InlineData(nameof(SearchParams.RequireAllTones))]
+    [InlineData(nameof(SearchParams.RequireInversion))]
     public void Changing_each_scalar_field_changes_the_hash(string field)
     {
         var baseline = Default;
@@ -45,10 +47,21 @@ public class SearchParamsTests
             nameof(SearchParams.AllowBarre) => baseline with { AllowBarre = !baseline.AllowBarre },
             nameof(SearchParams.AllowThumb) => baseline with { AllowThumb = !baseline.AllowThumb },
             nameof(SearchParams.RequireRoot) => baseline with { RequireRoot = !baseline.RequireRoot },
+            nameof(SearchParams.RequireAllTones) => baseline with { RequireAllTones = !baseline.RequireAllTones },
+            nameof(SearchParams.RequireInversion) => baseline with { RequireInversion = 0 },
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
 
         changed.ContentHash.Should().NotBe(baseline.ContentHash, $"{field} must participate in the hash");
+    }
+
+    [Fact]
+    public void Different_require_inversion_ordinals_hash_differently()
+    {
+        var first = Default with { RequireInversion = 0 };
+        var second = Default with { RequireInversion = 1 };
+
+        first.ContentHash.Should().NotBe(second.ContentHash);
     }
 
     [Fact]

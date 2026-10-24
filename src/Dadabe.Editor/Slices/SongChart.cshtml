@@ -39,7 +39,7 @@
                         var slot = slotView.Slot;
                         <div class="song-chart-slot">
                             <div class="song-chart-chord"><code>@slot.Symbol</code></div>
-                            <div class="song-chart-bars">@slot.Bars bar@(slot.Bars == 1 ? "" : "s")</div>
+                            <div class="song-chart-bars">@Model.Song.DurationLabel(slot.Beats)</div>
                             @if (slotView.Diagram is not null)
                             {
                                 await RenderPartialAsync<ChordDiagramPartial, ChordDiagram>(slotView.Diagram);

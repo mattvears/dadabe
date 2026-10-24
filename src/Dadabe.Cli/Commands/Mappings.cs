@@ -82,7 +82,9 @@ internal static class Mappings
             OpenStrings: v.OpenStrings,
             MutedStrings: v.MutedStrings,
             Comfort: Math.Round(v.Comfort, 4),
-            Fingering: fingering);
+            Fingering: fingering,
+            Inversion: v.Inversion,
+            InversionLabel: v.InversionLabel);
     }
 
     public static ChordPayload ToChordPayload(ChordSpec spec, ChordSymbol symbol, string symbolText) => new(

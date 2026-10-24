@@ -41,14 +41,14 @@ public static class VoiceLeadRoutes
             var minComfort = minComfortPct / 100.0;
 
             // Sourcing from a song section (D57 bug #6) supplies its own chord
-            // list, bars, tuning, and hand constraints — the manual tuning
+            // list, beats, tuning, and hand constraints — the manual tuning
             // field and typed chords are ignored in that mode.
             var useActiveSection = form["useActiveSection"].Contains("true");
             var songSlug = form["songSlug"].ToString();
             var sectionId = form["sectionId"].ToString();
 
             string[] chordSymbols;
-            int[] bars;
+            int[] beats;
             string tuning, tuningLabel;
             HandModel hand = HandModel.Default;
             SearchParams searchParams = SearchParams.Default;
@@ -70,7 +70,7 @@ public static class VoiceLeadRoutes
 
                 sourceSection = section;
                 chordSymbols = section.Slots.Select(sl => sl.Symbol).ToArray();
-                bars = section.Slots.Select(sl => sl.Bars).ToArray();
+                beats = section.Slots.Select(sl => sl.Beats).ToArray();
                 tuning = song.Tuning ?? "DADABE";
                 tuningLabel = tuning;
                 hand = SongHandResolver.ResolveHandModel(song.Hand);
@@ -90,7 +90,7 @@ public static class VoiceLeadRoutes
                 if (chordSymbols.Length == 0)
                     return Results.RazorSlice<VoiceLeadingResult, VoiceLeadResultModel>(
                         VoiceLeadResultModel.FromError(chordsRaw, tuningLabel, "Enter at least one chord."));
-                bars = chordSymbols.Select(_ => 1).ToArray();
+                beats = chordSymbols.Select(_ => SongModel.DefaultBeatsPerBar).ToArray();
             }
 
             Dadabe.Core.Tuning resolvedTuning;
@@ -154,7 +154,7 @@ public static class VoiceLeadRoutes
                         TransitionDistance: step.TransitionDistance,
                         Moves: moves,
                         Diagram: ChordDiagramBuilder.FromVoicing(step.Voicing),
-                        Bars: bars[i],
+                        Beats: beats[i],
                         Positions: positions.Select(p => new VoiceLeadPositionRow(p.String, p.Fret, p.Muted, p.Open)).ToList()));
                 }
                 return new VoiceLeadSolutionRow(idx + 1, sol.TotalDistance, steps);
@@ -209,7 +209,7 @@ public static class VoiceLeadRoutes
             var provenance = new PinProvenance((int)ModelVersion.V1, tuning.Name, hand.ContentHash.ToString());
             var newSlots = steps.Select(st => new SongSlot(
                 st.Symbol,
-                st.Bars,
+                st.Beats > 0 ? st.Beats : song.EffectiveBeatsPerBar,
                 new PinnedVoicing(
                     st.Positions.Select(p => new PinnedPosition(p.String, p.Fret, p.Muted, p.Open)).ToList(),
                     st.ComfortPct,
@@ -234,7 +234,7 @@ file sealed record VoiceLeadApplyPositionDto(
 
 file sealed record VoiceLeadApplyStepDto(
     [property: JsonPropertyName("symbol")] string Symbol,
-    [property: JsonPropertyName("bars")] int Bars,
+    [property: JsonPropertyName("beats")] int Beats,
     [property: JsonPropertyName("comfortPct")] int ComfortPct,
     [property: JsonPropertyName("structure")] string Structure,
     [property: JsonPropertyName("positions")] List<VoiceLeadApplyPositionDto> Positions);

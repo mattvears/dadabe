@@ -41,6 +41,19 @@ public sealed record ChordSpec(
 
     public IEnumerable<PitchClass> PitchClasses => Tones.Select(t => t.PitchClass);
 
+    /// <summary>
+    /// This chord's tones in stacked-thirds order (root, 3rd, 5th, 7th, 9th, …),
+    /// excluding a foreign slash bass (<see cref="BassFunction"/>) — that tone isn't
+    /// part of the stack an inversion is relative to. Backs both the relative-inversion
+    /// search constraint (<c>SearchParams.RequireInversion</c>, in Dadabe.Fretboard) and
+    /// the always-on <c>Voicing.Inversion</c> label (D58).
+    /// </summary>
+    public ImmutableArray<ChordTone> NaturalToneOrder =>
+        Tones
+            .Where(t => t.Function != BassFunction)
+            .OrderBy(t => ChordExpander.ScaleDegreeOf(t.Function))
+            .ToImmutableArray();
+
     public ContentHash ContentHash
     {
         get

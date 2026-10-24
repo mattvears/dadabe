@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Song",
+  "type": "object",
+  "description": "A song as the Editor stores it (data/songs/<slug>.json, v0.5.2 §8): sections of chord slots, each optionally pinned to a voicing. Mirrors SongModel in src/Dadabe.Editor/Services/SongService.cs. Null fields are omitted on write rather than serialized as null.",
+  "properties": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "File name without extension; derived from name (DataStore.ToSlug)." },
+    "name": { "type": "string", "minLength": 1 },
+    "tuning": { "type": "string", "minLength": 1, "description": "Catalog tuning name or comma spec (D38). Absent until the user sets one." },
+    "key": { "type": "string", "description": "User key override, e.g. \"F minor\"; key inference is display-only (D39)." },
+    "tempo": { "type": "integer", "minimum": 1 },
+    "beatsPerBar": { "type": "integer", "minimum": 1, "description": "Metre used to group slot durations into bars for display. Absent means 4. Changing it re-bars the song without changing any chord's length." },
+    "hand": { "$ref": "#/definitions/hand" },
+    "sections": { "type": "array", "items": { "$ref": "#/definitions/section" } }
+  },
+  "required": ["slug", "name", "sections"],
+  "additionalProperties": false,
+  "definitions": {
+    "hand": {
+      "type": "object",
+      "description": "Song-level hand constraints (D42). Each absent field falls back to HandModel.Default / SearchParams.Default.",
+      "properties": {
+        "frets": { "type": "integer", "minimum": 1, "description": "Highest fret the search may use." },
+        "span": { "type": "integer", "minimum": 0, "description": "Maximum fret span of one shape." },
+        "minStrings": { "type": "integer", "minimum": 1 },
+        "maxStrings": { "type": "integer", "minimum": 1 },
+        "allowOpen": { "type": "boolean" },
+        "allowBarre": { "type": "boolean" },
+        "allowThumb": { "type": "boolean" },
+        "categories": { "type": "array", "items": { "type": "string" }, "description": "Voicing structure categories to keep (voicing-category.schema.json names)." },
+        "requireRoot": { "type": "boolean" },
+        "requireAllTones": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Server-generated, stable across renames." },
+        "name": { "type": "string" },
+        "slots": { "type": "array", "items": { "$ref": "#/definitions/slot" } }
+      },
+      "required": ["id", "name", "slots"],
+      "additionalProperties": false
+    },
+    "slot": {
+      "type": "object",
+      "properties": {
+        "symbol": { "type": "string", "minLength": 1, "description": "Chord symbol, e.g. \"Fm7\"." },
+        "beats": { "type": "integer", "minimum": 1, "description": "Duration in beats, so chords shorter than a bar are representable." },
+        "bars": { "type": "integer", "minimum": 1, "deprecated": true, "description": "Legacy duration from before beats. Read once and migrated to beats = bars × beatsPerBar on load; never written." },
+        "voicing": { "$ref": "#/definitions/pinnedVoicing" },
+        "pinnedUnder": { "$ref": "#/definitions/pinProvenance" }
+      },
+      "required": ["symbol"],
+      "anyOf": [{ "required": ["beats"] }, { "required": ["bars"] }],
+      "dependencies": {
+        "voicing": ["pinnedUnder"],
+        "pinnedUnder": ["voicing"]
+      },
+      "additionalProperties": false
+    },
+    "pinnedVoicing": {
+      "type": "object",
+      "description": "The pinned shape, stored as positions rather than a search-result index (result order isn't stable across model versions or search params).",
+      "properties": {
+        "positions": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/position" } },
+        "comfortPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "structure": { "type": "string", "description": "Voicing structure category, as on voicings.schema.json." }
+      },
+      "required": ["positions", "comfortPct", "structure"],
+      "additionalProperties": false
+    },
+    "position": {
+      "type": "object",
+      "properties": {
+        "string": { "type": "integer", "minimum": 0, "description": "0 = lowest-pitched string." },
+        "fret": { "type": "integer", "minimum": 0, "description": "Absent when muted. An open string is written either as fret 0 or with fret absent, depending on which path pinned it. Otherwise ≥ 1." },
+        "muted": { "type": "boolean" },
+        "open": { "type": "boolean" }
+      },
+      "required": ["string", "muted", "open"],
+      "oneOf": [
+        {
+          "description": "Muted: no fret, not open.",
+          "properties": { "muted": { "const": true }, "open": { "const": false } },
+          "not": { "required": ["fret"] }
+        },
+        {
+          "description": "Open: fret absent or 0.",
+          "properties": { "muted": { "const": false }, "open": { "const": true }, "fret": { "const": 0 } }
+        },
+        {
+          "description": "Fretted.",
+          "properties": { "muted": { "const": false }, "open": { "const": false }, "fret": { "minimum": 1 } },
+          "required": ["fret"]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "pinProvenance": {
+      "type": "object",
+      "description": "Conditions the pin's comfort was scored under (D43); a mismatch with the current model/tuning/hand badges the slot stale.",
+      "properties": {
+        "modelVersion": { "type": "integer", "minimum": 1 },
+        "tuning": { "type": "string", "minLength": 1 },
+        "handHash": { "type": "string", "pattern": "^hand-model:[0-9]+:[0-9a-f]+$", "description": "HandModel content hash (<namespace>:<version>:<hex>)." }
+      },
+      "required": ["modelVersion", "tuning", "handHash"],
+      "additionalProperties": false
+    }
+  }
+}

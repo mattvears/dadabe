@@ -21,7 +21,9 @@ public static class VoiceLeadCommand
         int solutions,
         double minComfort,
         bool validateSchema,
-        bool requireRoot = false)
+        bool requireRoot = false,
+        bool requireAllTones = false,
+        int? requireInversion = null)
     {
         ArgumentNullException.ThrowIfNull(env);
         ArgumentNullException.ThrowIfNull(chordsRaw);
@@ -42,8 +44,15 @@ public static class VoiceLeadCommand
         {
             var symbol = parser.Parse(chordSymbols[i]);
             var spec = expander.Expand(symbol);
+            var searchParams = SearchParams.Default with
+            {
+                RequireRoot = requireRoot,
+                RequireAllTones = requireAllTones,
+                RequireInversion = requireInversion,
+            };
+            VoicingsCommand.ValidateRequireInversion(searchParams, spec, chordSymbols[i]);
             var set = VoicingSearch.Search(
-                spec, tuning, env.HandModel, SearchParams.Default with { RequireRoot = requireRoot },
+                spec, tuning, env.HandModel, searchParams,
                 env.Catalogs.VoicingCategories, version: env.Version);
 
             var voicings = set.Voicings;

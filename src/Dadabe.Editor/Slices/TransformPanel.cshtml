@@ -1,12 +1,12 @@
 @inherits RazorSlices.RazorSlice<Dadabe.Editor.Slices.TransformPanelModel>
 @{
-    var slug = Model.Progression.Slug;
+    var api = Model.Target.ApiBase;
 }
 
 <wa-dialog id="transform-dialog" open label="Transform: @Model.Progression.Name" style="--width:640px">
     <p class="form-hint">Source: <code>@string.Join(" ", Model.Progression.Chords)</code></p>
 
-    <form id="transform-form" hx-post="/api/progressions/@slug/transform/apply"
+    <form id="transform-form" hx-post="@(api)/transform/apply"
           hx-target="#transform-output" hx-swap="innerHTML">
         <input type="hidden" name="tuning" id="form-tuning" />
         <input type="hidden" name="tuningName" id="form-tuning-name" />
@@ -58,7 +58,7 @@
                 <wa-icon slot="prefix" name="play"></wa-icon> Apply
             </wa-button>
             <wa-button type="button" variant="neutral" appearance="outlined" size="small"
-                    onclick="window.exploreTransforms('@slug')">
+                    onclick="window.exploreTransforms('@api')">
                 <wa-icon slot="prefix" name="compass"></wa-icon> Explore
             </wa-button>
             <wa-button type="button" variant="neutral" size="small" onclick="document.getElementById('dialog-container').innerHTML=''">
@@ -118,13 +118,19 @@
         }
     };
 
+    // Captured once, while the panel is guaranteed to render with its one
+    // server-rendered row — addChainStep clones from this rather than from
+    // whatever's currently in #chain-steps, so it keeps working even after
+    // every row has been removed (list.children[0] would then be undefined).
+    var CHAIN_STEP_TEMPLATE = document.getElementById('chain-steps').children[0].innerHTML;
+
     window.addChainStep = function () {
         var list = document.getElementById('chain-steps');
         var idx = list.children.length;
         var div = document.createElement('div');
         div.className = 'chain-step-wrap';
         div.id = 'chain-step-' + idx;
-        div.innerHTML = list.children[0].innerHTML;
+        div.innerHTML = CHAIN_STEP_TEMPLATE;
         list.appendChild(div);
         window.onChainStepTypeChange(div.querySelector('wa-select'));
     };
@@ -132,8 +138,8 @@
     // Explore shares the form's tuning fields but is not itself a form submit —
     // htmx only reliably intercepts one hx-post per <form> (the submit action,
     // wired to Apply above), so this is issued via the JS API instead.
-    window.exploreTransforms = function (slug) {
-        htmx.ajax('POST', '/api/progressions/' + slug + '/transform/explore', {
+    window.exploreTransforms = function (apiBase) {
+        htmx.ajax('POST', apiBase + '/transform/explore', {
             source: document.getElementById('transform-form'),
             target: '#transform-output',
             swap: 'innerHTML',

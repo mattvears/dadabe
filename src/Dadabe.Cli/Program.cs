@@ -44,6 +44,8 @@ internal static class Program
         var allowBarreOption = new Option<bool>("--allow-barre") { Description = "Allow barre voicings (default: true).", DefaultValueFactory = _ => true };
         var allowThumbOption = new Option<bool>("--allow-thumb") { Description = "Allow thumb-over fretting (default: false).", DefaultValueFactory = _ => false };
         var requireRootOption = new Option<bool>("--require-root") { Description = "Require the chord root to sound (default: false — most forms only require 3rd/7th or 3rd/5th, per D4).", DefaultValueFactory = _ => false };
+        var requireAllTonesOption = new Option<bool>("--require-all-tones") { Description = "Require every chord tone to sound, excluding voicings that omit a tone such as shell/drop forms (default: false).", DefaultValueFactory = _ => false };
+        var inversionOption = new Option<int?>("--inversion") { Description = "Require the Nth chord tone (0 = root, 1 = 3rd, 2 = 5th, …) in the bass, relative to the chord's own tone stack (D58). Cannot be combined with a slash-chord bass." };
         var categoriesOption = new Option<string?>("--categories") { Description = "Restrict to comma-separated category list." };
         var limitOption = new Option<int>("--limit") { Description = "Cap on returned voicings (default: 100).", DefaultValueFactory = _ => 100 };
         var handProfileOption = new Option<string>("--hand-profile") { Description = "Named hand profile (default: Default).", DefaultValueFactory = _ => "Default" };
@@ -63,6 +65,8 @@ internal static class Program
             allowBarreOption,
             allowThumbOption,
             requireRootOption,
+            requireAllTonesOption,
+            inversionOption,
             categoriesOption,
             limitOption,
             handProfileOption,
@@ -85,7 +89,9 @@ internal static class Program
                 AllowBarre: parse.GetValue(allowBarreOption),
                 AllowThumb: parse.GetValue(allowThumbOption),
                 Categories: SplitCsv(parse.GetValue(categoriesOption)),
-                RequireRoot: parse.GetValue(requireRootOption));
+                RequireRoot: parse.GetValue(requireRootOption),
+                RequireAllTones: parse.GetValue(requireAllTonesOption),
+                RequireInversion: parse.GetValue(inversionOption));
             VoicingsCommand.Run(env,
                 chordSymbol: parse.GetRequiredValue(chordArg),
                 tuningName: parse.GetValue(tuningOption)!,
@@ -142,6 +148,8 @@ internal static class Program
             solutionsOption,
             minComfortVlOption,
             requireRootOption,
+            requireAllTonesOption,
+            inversionOption,
             outOption,
             prettyOption,
             validateSchemaOption,
@@ -157,7 +165,9 @@ internal static class Program
                 solutions: parse.GetValue(solutionsOption),
                 minComfort: parse.GetValue(minComfortVlOption),
                 validateSchema: parse.GetValue(validateSchemaOption),
-                requireRoot: parse.GetValue(requireRootOption));
+                requireRoot: parse.GetValue(requireRootOption),
+                requireAllTones: parse.GetValue(requireAllTonesOption),
+                requireInversion: parse.GetValue(inversionOption));
         }));
 
         // --- predict ---

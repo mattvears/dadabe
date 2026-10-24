@@ -1,0 +1,134 @@
+@removeTagHelper *, *
+@inherits RazorSlices.RazorSlice<Dadabe.Editor.Slices.ModalGridPageModel>
+@using Dadabe.Editor.Services
+@using Dadabe.Editor.Slices
+@{
+    static string ModeName(string mode) => char.ToUpperInvariant(mode[0]) + mode[1..];
+
+    // Same inline-voicing flow as the Predictions page: the shared options panel
+    // plus the tuning the header (or the active song) has selected.
+    static string VoicingVals(string chord) =>
+        "js:{...window.collectVoicingOptions('modes-voicing-options'), \"chord\": "
+        + System.Text.Json.JsonSerializer.Serialize(chord)
+        + ", \"tuning\": window.resolveVoicingTuning('global-tuning-select')}";
+    var grid = Model.Grid;
+    var gridCount = Model.Columns.Count(c => c.GridIndex is not null);
+    WriteLiteral(Dadabe.Editor.PageShell.Header);
+}
+
+<div class="page-content" id="modes-page">
+    <div class="page-header">
+        <h4>Modes: @Model.ProgressionName</h4>
+        @{ WriteLiteral(ProgressionViewNav.Render(Model.Target, "modes")); }
+    </div>
+    <p class="form-hint">
+        Each row rebuilds every chord on its scale degree in that mode of the key's tonic (the Parallel Mode
+        transform). <strong>Bold</strong> cells change the chord; faded cells leave it alone.
+        A <span class="modal-contains-swatch"></span> outline means the mode already contains the chord as written,
+        so out-of-key chords show which modes they could have been borrowed from. Click any chord to see its voicings.
+    </p>
+
+    <div class="modal-key-picker">
+        <label for="modal-key">Key</label>
+        <select id="modal-key" name="key"
+                hx-get="@(Model.Target.ViewBase)/modes" hx-trigger="change"
+                hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true">
+            @* RazorSlices writes boolean attributes verbatim (selected="False" still selects), so branch instead. *@
+            @if (Model.KeyOverride is null)
+            {
+                <option value="" selected>Inferred@(grid is not null ? $" ({grid.KeyName})" : "")</option>
+            }
+            else
+            {
+                <option value="">Inferred</option>
+            }
+            @foreach (var k in ModalGridBuilder.KeyChoices)
+            {
+                if (k == Model.KeyOverride)
+                {
+                    <option value="@k" selected>@k</option>
+                }
+                else
+                {
+                    <option value="@k">@k</option>
+                }
+            }
+        </select>
+        @if (Model.KeyInvalid)
+        {
+            <span class="form-hint">Unrecognized key — using the inferred one.</span>
+        }
+    </div>
+
+    @if (grid is null)
+    {
+        <wa-callout variant="warning" class="modal-no-key">
+            No key could be inferred from these chords. Pick one above.
+        </wa-callout>
+    }
+    else
+    {
+        <div class="modal-grid">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Mode in @grid.KeyName.TrimEnd('m')</th>
+                        @foreach (var col in Model.Columns)
+                        {
+                            <th scope="col" class="@(col.GridIndex is null || col.Note is not null ? "modal-col--outside" : "")">
+                                @if (col.GridIndex is null)
+                                {
+                                    <div class="modal-col-chord">@col.Symbol</div>
+                                }
+                                else
+                                {
+                                    <div class="modal-col-chord chord-link" role="button" tabindex="0"
+                                         hx-get="/api/voicings/fragment" hx-vals="@VoicingVals(col.Symbol)"
+                                         hx-target="#modal-voicings" hx-swap="innerHTML" hx-trigger="click, keyup[key=='Enter']"
+                                         onclick="window.selectChordRow(this)" title="Voicings for @col.Symbol">@col.Symbol</div>
+                                }
+                                <div class="modal-col-numeral" title="@(col.Note ?? "scale degree")">@col.Numeral</div>
+                            </th>
+                        }
+                        <th scope="col" class="modal-fit-head" title="How many chords this mode contains as written">Contains</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in grid.Rows)
+                    {
+                        var fitsAll = row.ContainsCount == gridCount;
+                        <tr class="modal-row @(row.IsHome ? "modal-row--home" : "") @(fitsAll ? "modal-row--fits" : "")" data-mode="@row.Mode">
+                            <th scope="row">@ModeName(row.Mode)@(row.IsHome ? " (key)" : "")</th>
+                            @foreach (var col in Model.Columns)
+                            {
+                                if (col.GridIndex is not { } gi)
+                                {
+                                    <td class="modal-cell modal-cell--empty">—</td>
+                                    continue;
+                                }
+                                var cell = row.Cells[gi];
+                                var title = cell.Unchanged ?? (cell.Changed ? $"{col.Symbol} → {cell.Symbol}" : "unchanged");
+                                <td class="modal-cell chord-link @(cell.Changed ? "modal-cell--changed" : "modal-cell--same") @(cell.Contains ? "modal-cell--contains" : "")"
+                                    title="@title — click for voicings" role="button" tabindex="0"
+                                    hx-get="/api/voicings/fragment" hx-vals="@VoicingVals(cell.Symbol)"
+                                    hx-target="#modal-voicings" hx-swap="innerHTML" hx-trigger="click, keyup[key=='Enter']"
+                                    onclick="window.selectChordRow(this)">@cell.Symbol</td>
+                            }
+                            <td class="modal-fit">@row.ContainsCount/@gridCount</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <wa-details class="modal-voicing-options">
+            <span slot="summary">Voicing options</span>
+            <p class="form-hint" style="margin-top:0">Applied when you click a chord above to see its voicings.</p>
+            @{ await RenderPartialAsync<VoicingOptionsFields, string>("modes-voicing-options"); }
+        </wa-details>
+
+        <div id="modal-voicings" class="voicing-panel-inline"></div>
+    }
+</div>
+
+@{ WriteLiteral(Dadabe.Editor.PageShell.Footer); }

@@ -1,0 +1,113 @@
+@removeTagHelper *, *
+@inherits RazorSlices.RazorSlice<Dadabe.Editor.Slices.PlrGraphModel>
+@using System.Globalization
+@using Dadabe.Editor.Services
+@using Dadabe.Editor.Slices
+@{
+    // SVG attribute values must use '.' decimals regardless of server culture.
+    static string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+    const double half = PlrGraphBuilder.NodeHeight / 2;
+    const double nw = PlrGraphBuilder.NeighborWidth;
+    var legend = new[]
+    {
+        ("L", "leading-tone (C ↔ Em)"),
+        ("R", "relative (C ↔ Am)"),
+        ("P", "parallel (C ↔ Cm)"),
+    };
+    WriteLiteral(Dadabe.Editor.PageShell.Header);
+}
+
+<div class="page-content" id="plr-page">
+    <div class="page-header">
+        <h4>PLR: @Model.ProgressionName</h4>
+        @{ WriteLiteral(ProgressionViewNav.Render(Model.Target, "plr")); }
+    </div>
+    <p class="form-hint">
+        Each chord's neo-Riemannian neighbors. Extended chords act through their triad (Cmaj7 → C).
+        Each arrow is labeled with the shortest P/L/R path between its two chords (applied left to right, so
+        <code>LR</code> is L then R) and the triads it passes through on the way (C → G is LR via Em). A single-letter
+        step lands on a highlighted neighbor, and the named compound moves (slide, nebenverwandt, hexatonic pole) are
+        called out. <code>=</code> means both chords share a triad.
+    </p>
+    <div class="plr-graph">
+        <svg xmlns="http://www.w3.org/2000/svg" width="@Model.Width" height="@Model.Height"
+             viewBox="0 0 @Model.Width @Model.Height" role="img" aria-label="PLR neighborhood of @Model.ProgressionName">
+            <defs>
+                <marker id="plr-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M0,0 L10,5 L0,10 z" class="plr-arrowhead" />
+                </marker>
+            </defs>
+
+            @foreach (var n in Model.Neighbors)
+            {
+                <line class="plr-edge plr-op-@n.Op" x1="@F(n.EdgeFromX)" y1="@F(n.EdgeFromY)" x2="@F(n.EdgeToX)" y2="@F(n.EdgeToY)" />
+            }
+
+            @foreach (var s in Model.Steps)
+            {
+                <line class="plr-step" x1="@F(s.X)" y1="@F(s.Y1 + 2)" x2="@F(s.X)" y2="@F(s.Y2 - 4)" marker-end="url(#plr-arrow)" />
+                @if (s.Path is { } path)
+                {
+                    var midY = (s.Y1 + s.Y2) / 2;
+                    var labelClass = s.Op is { } op ? $"plr-op-{op}" : path.Word.Length == 0 ? "plr-step-label--same" : "plr-step-label--path";
+                    <g class="plr-step-path">
+                        <title>@(path.Word.Length == 0 ? "same triad" : path.Compound is { } c ? $"{path.Word} = {c} ({path.CompoundDescription})" : path.Word)@(PlrGraphBuilder.ViaText(path) is { } t ? $", {t}" : "")</title>
+                        <text class="plr-step-label @labelClass" x="@F(s.X - 8)" y="@F(midY + 5)" text-anchor="end">@(path.Word.Length == 0 ? "=" : path.Word)</text>
+                        @if (PlrGraphBuilder.ViaText(path) is { } via)
+                        {
+                            @:<text class="plr-step-via" x="@F(s.X - 8)" y="@F(midY + 20)" text-anchor="end">@via</text>
+                        }
+                        @if (path.CompoundDescription is { } desc)
+                        {
+                            @:<text class="plr-step-compound" x="@F(s.X - 8)" y="@F(midY + (path.Via.Count > 0 ? 34 : 20))" text-anchor="end">@desc</text>
+                        }
+                    </g>
+                }
+            }
+
+            @foreach (var c in Model.Chords)
+            {
+                <g class="plr-chord @(c.Note is null ? "" : "plr-chord--inert")">
+                    <rect x="@F(c.X - c.Width / 2)" y="@F(c.Y - half)" width="@F(c.Width)" height="@F(PlrGraphBuilder.NodeHeight)" rx="6" />
+                    <text x="@F(c.X)" y="@F(c.Y + 5)" text-anchor="middle">@c.Symbol</text>
+                    @if (c.Note is { } note)
+                    {
+                        @:<text class="plr-note" x="@F(c.X + c.Width / 2 + 10)" y="@F(c.Y + 4)">@note</text>
+                    }
+                </g>
+            }
+
+            @foreach (var n in Model.Neighbors)
+            {
+                <g class="plr-neighbor plr-op-@n.Op @(n.IsNextChord ? "plr-neighbor--next" : "")">
+                    <title>@(n.Op)(@Model.Chords[n.ChordIndex].Symbol) = @n.Symbol</title>
+                    @switch (n.Op)
+                    {
+                        case "R":
+                            <ellipse cx="@F(n.X)" cy="@F(n.Y)" rx="@F(nw / 2 + 1)" ry="@F(half - 2)" />
+                            break;
+                        case "P":
+                            <rect x="@F(n.X - nw / 2)" y="@F(n.Y - half + 2)" width="@F(nw)" height="@F(PlrGraphBuilder.NodeHeight - 4)" rx="@F(half - 2)" />
+                            break;
+                        default:
+                            <rect x="@F(n.X - nw / 2)" y="@F(n.Y - half + 2)" width="@F(nw)" height="@F(PlrGraphBuilder.NodeHeight - 4)" rx="6" />
+                            break;
+                    }
+                    <text x="@F(n.X)" y="@F(n.Y + 5)" text-anchor="middle">@n.Symbol</text>
+                </g>
+            }
+
+            @for (var i = 0; i < legend.Length; i++)
+            {
+                var (op, label) = legend[i];
+                var ly = Model.LegendY + i * PlrGraphBuilder.LegendLineHeight;
+                <g class="plr-legend plr-op-@op">
+                    <line class="plr-edge" x1="20" y1="@F(ly - 4)" x2="48" y2="@F(ly - 4)" />
+                    <text x="56" y="@F(ly)">@op — @label</text>
+                </g>
+            }
+        </svg>
+    </div>
+</div>
+
+@{ WriteLiteral(Dadabe.Editor.PageShell.Footer); }

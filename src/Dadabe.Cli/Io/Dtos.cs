@@ -74,7 +74,9 @@ public sealed record VoicingDto(
     [property: JsonPropertyName("openStrings")] int OpenStrings,
     [property: JsonPropertyName("mutedStrings")] int MutedStrings,
     [property: JsonPropertyName("comfort")] double Comfort,
-    [property: JsonPropertyName("fingering")] FingeringDto Fingering);
+    [property: JsonPropertyName("fingering")] FingeringDto Fingering,
+    [property: JsonPropertyName("inversion")] int? Inversion,
+    [property: JsonPropertyName("inversionLabel")] string InversionLabel);
 
 public sealed record PositionDto(
     [property: JsonPropertyName("string")] int String,

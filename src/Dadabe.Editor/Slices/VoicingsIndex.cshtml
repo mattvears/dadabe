@@ -8,13 +8,13 @@
 <div class="page-content">
     <h4>Voicings</h4>
     <wa-card>
-        <form hx-post="/api/voicings/run" hx-target="#result-panel" hx-swap="afterbegin"
+        <form id="voicings-form" hx-post="/api/voicings/run" hx-target="#result-panel" hx-swap="afterbegin"
               hx-indicator="#run-indicator" hx-sync="this:abort">
 
             <input type="hidden" name="tuning" id="form-tuning" />
             <input type="hidden" name="tuningName" id="form-tuning-name" />
             <div class="form-row">
-                <wa-input label="Chord" name="chord" required placeholder="e.g. Dm7" style="flex:2"></wa-input>
+                <wa-input label="Chord" name="chord" required placeholder="e.g. Dm7" value="@Model.PrefillChord" style="flex:2"></wa-input>
                 <wa-input label="Limit" name="limit" type="number" value="200" min="1" max="500" style="width:90px"></wa-input>
             </div>
             <div class="form-row" style="margin-top:0.5rem">
@@ -29,7 +29,7 @@
 
             <div style="display:flex;justify-content:flex-end;align-items:center;gap:0.75rem;margin-top:0.75rem">
                 <wa-spinner id="run-indicator" class="htmx-indicator"></wa-spinner>
-                <wa-button type="submit" variant="brand">
+                <wa-button id="voicings-run-button" type="submit" variant="brand">
                     <wa-icon slot="prefix" name="play"></wa-icon> Run
                 </wa-button>
             </div>
@@ -41,6 +41,37 @@
 
 <script>
     window.bindTuningSelect();
+    @if (!string.IsNullOrWhiteSpace(Model.PrefillChord))
+    {
+        <text>
+        // Arrived here via the song page's "find a voicing" chord click (chord
+        // already filled server-side above) - run the search immediately with
+        // the defaults, same as clicking Run by hand. Neither clicking the
+        // wa-button nor form.requestSubmit() is reliable this soon after an
+        // SPA-navigated swap, and reading wa-input/wa-checkbox .value/.checked
+        // this early returns undefined too - the newly-connected custom
+        // elements' upgrade reactions are queued but haven't run yet (proven:
+        // plain native inputs and hardcoded values read back fine at this
+        // same instant, only the wa-* elements didn't). A setTimeout(0) defer
+        // is enough for the reaction queue to drain - the same fix already
+        // used for the analogous wa-select-value-not-ready race elsewhere in
+        // app.js (see loadSections' comment there).
+        setTimeout(function () {
+            htmx.ajax('POST', '/api/voicings/run', {
+                target: '#result-panel',
+                swap: 'afterbegin',
+                values: Object.assign({
+                    chord: '@Model.PrefillChord',
+                    tuning: document.getElementById('form-tuning').value,
+                    tuningName: document.getElementById('form-tuning-name').value,
+                    limit: '200',
+                    topN: '5',
+                    entropy: '0.5',
+                }, window.collectVoicingOptions('vo-voicing-options')),
+            });
+        }, 0);
+        </text>
+    }
 </script>
 
 @{

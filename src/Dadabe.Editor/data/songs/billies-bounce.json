@@ -1,0 +1,30 @@
+{
+  "slug": "billies-bounce",
+  "name": "Billie's Bounce",
+  "tuning": "STANDARD",
+  "key": "F major",
+  "sections": [
+    {
+      "id": "b1e0a001",
+      "name": "head",
+      "slots": [
+        { "symbol": "F7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bb7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bdim7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "F7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "F7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bb7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Bb7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "F7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Am7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "D7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Gm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "C7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "F7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "D7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "Gm7", "bars": 1, "voicing": null, "pinnedUnder": null },
+        { "symbol": "C7", "bars": 1, "voicing": null, "pinnedUnder": null }
+      ]
+    }
+  ]
+}

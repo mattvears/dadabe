@@ -72,7 +72,7 @@
       "type": "object",
       "required": [
         "id", "structure", "functions", "positions", "span", "lowestFret", "highestFret",
-        "barres", "openStrings", "mutedStrings", "comfort", "fingering"
+        "barres", "openStrings", "mutedStrings", "comfort", "fingering", "inversion", "inversionLabel"
       ],
       "additionalProperties": false,
       "properties": {
@@ -89,7 +89,9 @@
         "openStrings":  { "type": "integer", "minimum": 0 },
         "mutedStrings": { "type": "integer", "minimum": 0 },
         "comfort":      { "type": "number", "minimum": 0, "maximum": 1 },
-        "fingering":    { "$ref": "#/$defs/fingering" }
+        "fingering":    { "$ref": "#/$defs/fingering" },
+        "inversion":      { "type": ["integer", "null"], "minimum": 0 },
+        "inversionLabel": { "type": "string", "minLength": 1 }
       }
     },
     "position": {

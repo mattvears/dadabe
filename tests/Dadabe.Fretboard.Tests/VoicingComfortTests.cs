@@ -416,4 +416,84 @@ public class VoicingComfortTests
 
         adjacent.Should().Be(baseline);
     }
+
+    [Fact]
+    public void Rule1_barring_index_does_not_make_the_e_shape_a_reverse_stretch()
+    {
+        var baseline = ComfortWith();
+
+        // G barre [3 5 5 4 3 3]: index barred across every string, so nothing
+        // sits treble of it. Middle and ring aren't adjacent strings (Rule 2
+        // silent), every string is fretted (Rules 3/4 silent), and the pinky
+        // is level with the ring (Rule 5 silent).
+        var eShape = ComfortWith(assignments:
+        [
+            Assign(0, 3, Finger.Index),
+            Assign(1, 5, Finger.Ring),
+            Assign(2, 5, Finger.Pinky),
+            Assign(3, 4, Finger.Middle),
+            Assign(4, 3, Finger.Index),
+            Assign(5, 3, Finger.Index),
+        ]);
+
+        eShape.Should().Be(baseline);
+    }
+
+    [Fact]
+    public void Rule5_adjacent_fingers_straddling_a_finger_behind_them_cost_more()
+    {
+        var baseline = ComfortWith();
+
+        // [7 5 6 7 0 x]: middle/ring straddle the index, ring/pinky straddle
+        // both index and middle — three straddled fingers.
+        var straddle = ComfortWith(assignments:
+        [
+            Assign(0, 7, Finger.Ring),
+            Assign(1, 5, Finger.Index),
+            Assign(2, 6, Finger.Middle),
+            Assign(3, 7, Finger.Pinky),
+        ]);
+
+        straddle.Should().BeLessThan(baseline - 0.2);
+    }
+
+    [Fact]
+    public void Rule5_is_a_no_op_when_the_finger_between_is_not_behind_both()
+    {
+        var baseline = ComfortWith();
+
+        // Open E [0 2 2 1 0 0]: the ring sits between index and middle but
+        // level with the middle, so the pair isn't splayed around it.
+        var openE = ComfortWith(assignments:
+        [
+            Assign(1, 2, Finger.Middle),
+            Assign(2, 2, Finger.Ring),
+            Assign(3, 1, Finger.Index),
+        ]);
+
+        openE.Should().Be(baseline);
+    }
+
+    [Fact]
+    public void Full_barre_g_is_more_comfortable_than_the_straddled_g_sharp_dim()
+    {
+        var env = Environment.Default();
+        var parser = new Dadabe.Core.Chord.ChordParser(env.Catalogs.ChordGrammar);
+        var expander = new Dadabe.Core.Chord.ChordExpander(env.Catalogs.ChordGrammar);
+        var tuning = env.Catalogs.Tunings.Get("STANDARD");
+
+        double ComfortOf(string symbol, int[] shape)
+        {
+            var spec = expander.Expand(parser.Parse(symbol));
+            var voicing = VoicingSearch.Search(spec, tuning, env.HandModel, SearchParams.Default, env.Catalogs.VoicingCategories)
+                .Voicings
+                .Single(v => v.Positions.Select(p => p.Fret ?? -1).SequenceEqual(shape));
+            return voicing.Comfort;
+        }
+
+        var gBarre = ComfortOf("G", [3, 5, 5, 4, 3, 3]);
+        var gSharpDim = ComfortOf("G#dim", [7, 5, 6, 7, 0, -1]);
+
+        gBarre.Should().BeGreaterThan(gSharpDim + 0.1);
+    }
 }

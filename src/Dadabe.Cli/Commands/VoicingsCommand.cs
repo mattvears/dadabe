@@ -38,6 +38,8 @@ public static class VoicingsCommand
         var spec = expander.Expand(symbol);
         var tuning = ResolveTuning(env, tuningName);
 
+        ValidateRequireInversion(searchParams, spec, chordSymbol);
+
         var set = VoicingSearch.Search(spec, tuning, env.HandModel, searchParams, env.Catalogs.VoicingCategories, version: env.Version);
 
         var warnings = new List<string>();
@@ -46,6 +48,12 @@ public static class VoicingsCommand
             warnings.Add(
                 $"No playable voicing on {tuning.Name} places {bass} in the bass; " +
                 $"try '{symbol.Root}{symbol.Quality}' without the slash bass, or widen the search.");
+        }
+        if (searchParams.RequireInversion is { } reqInv && set.Voicings.IsEmpty)
+        {
+            warnings.Add(
+                $"No playable voicing on {tuning.Name} has inversion {reqInv} of '{chordSymbol}' in the bass; " +
+                "try a different inversion, or widen the search.");
         }
 
         var voicings = set.Voicings;
@@ -78,6 +86,31 @@ public static class VoicingsCommand
         if (validateSchema)
         {
             JsonEnvelope.ValidateSchema(envelope, "voicings", env.WorkingDirectory, env.Output);
+        }
+    }
+
+    /// <summary>
+    /// Rejects a <c>--inversion</c> request that can never be satisfied by construction
+    /// (D58): combined with an explicit slash-chord bass (both pin the same slot, and
+    /// one has to lose — better to reject than silently pick a winner), or an ordinal
+    /// past the end of the chord's own tone stack (a caller mistake, not "no voicing
+    /// found it" — that case is a warning instead, once the search actually runs).
+    /// </summary>
+    internal static void ValidateRequireInversion(SearchParams searchParams, ChordSpec spec, string chordSymbol)
+    {
+        if (searchParams.RequireInversion is not { } inv) { return; }
+
+        if (spec.Bass is not null)
+        {
+            throw new FormatException(
+                "--inversion cannot be combined with a slash-chord bass — they are two different ways of " +
+                "pinning what's in the bass; drop one.");
+        }
+        if (inv < 0 || inv >= spec.NaturalToneOrder.Length)
+        {
+            throw new FormatException(
+                $"--inversion {inv} is out of range for '{chordSymbol}': it has {spec.NaturalToneOrder.Length} " +
+                $"invertible tone(s) (0..{spec.NaturalToneOrder.Length - 1}).");
         }
     }
 
