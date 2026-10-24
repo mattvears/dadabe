@@ -69,6 +69,17 @@ public class ChordParserTests
     }
 
     [Theory]
+    [InlineData("Gadd4/C", "add4")]
+    [InlineData("Cadd2", "add2")]
+    [InlineData("Cmadd4", "add4")]
+    public void Parses_add2_and_add4_and_emits_them_as_written(string input, string extension)
+    {
+        var chord = Parser.Parse(input);
+        chord.Extensions.Should().Equal(extension);
+        chord.ToSymbol().Should().Be(input);
+    }
+
+    [Theory]
     [InlineData("E7sus4", "7")]
     [InlineData("E7sus", "7")]
     [InlineData("E9sus4", "9")]

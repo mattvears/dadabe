@@ -15,10 +15,13 @@ each phase longest-token-first (`ChordParser.cs`):
   `sus4`, `dim`. Exactly one form is matched, immediately after the root.
 - A **modifier** adjusts the matched form's tones afterward, and any number may follow, in
   any order (`C7b9#11` and `C7#11b9` parse to the same alterations). Two kinds:
-  - **Addition** (`add9`, `add11`, `add13`) — adds a tone without removing anything.
-    Distinct from a form like `9`, which already includes the 9th as part of its own tone
-    set; `add9` is for stacking a 9th onto a form that doesn't otherwise have one (e.g.
-    `Cadd9` is a bare major triad plus a 9th, not a `C9` dominant chord).
+  - **Addition** (`add2`, `add4`, `add9`, `add11`, `add13`) — adds a tone without removing
+    anything. Distinct from a form like `9`, which already includes the 9th as part of its own
+    tone set; `add9` is for stacking a 9th onto a form that doesn't otherwise have one (e.g.
+    `Cadd9` is a bare major triad plus a 9th, not a `C9` dominant chord). `add2`/`add4` are
+    the same pitch classes as `add9`/`add11`, kept as their own tokens (functions `2`/`4`) so
+    they render back as written. Unlike `sus2`/`sus4`, they keep the 3rd: `Gadd4` is
+    G B C D, while the 3rd-less G C D is `Gsus4`.
   - **Alteration** (`b5`, `#5`, `b9`, `#9`, `#11`, `b13`, `sus4`) — displaces one tone and
     adds another in its place. `displaces` names the function being removed (e.g. `"5"` for
     `b5`/`#5`); `addTones` names what replaces it.
@@ -32,7 +35,7 @@ job is mechanical tone-set assembly, not validation.
 `ChordSymbol` stores the matched form as `Quality` (a single string — `""`, `"m7"`, `"13"`,
 `"sus4"`) and the matched modifiers split into two arrays by kind:
 
-- `Extensions` — addition-kind modifier tokens (`add9`, `add11`, `add13`).
+- `Extensions` — addition-kind modifier tokens (`add2`, `add4`, `add9`, `add11`, `add13`).
 - `Alterations` — alteration-kind modifier tokens (`b5`, `#5`, `b9`, `#9`, `#11`, `b13`,
   `sus4`).
 

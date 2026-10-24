@@ -240,6 +240,10 @@
   ],
 
   "modifiers": [
+    { "tokens": ["add2"],  "kind": "addition",
+      "addTones": [{ "function": "2",  "semitones": 2 }],  "required": ["2"] },
+    { "tokens": ["add4"],  "kind": "addition",
+      "addTones": [{ "function": "4",  "semitones": 5 }],  "required": ["4"] },
     { "tokens": ["add9"],  "kind": "addition",
       "addTones": [{ "function": "9",  "semitones": 14 }], "required": ["9"] },
     { "tokens": ["add11"], "kind": "addition",
