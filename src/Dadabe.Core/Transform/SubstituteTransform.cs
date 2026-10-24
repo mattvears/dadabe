@@ -16,9 +16,13 @@ internal sealed class SubstituteTransform(ChordGrammar grammar) : KeyAwareTransf
     // Degree-keyed, not key-specific — the same table generalises to any key/mode.
     private static readonly Dictionary<int, int[]> GroupByDegree = new()
     {
-        [0] = [0, 2, 5], [2] = [0, 2, 5], [5] = [0, 2, 5], // tonic: I, iii, vi
-        [1] = [1, 3], [3] = [1, 3],                        // subdominant: ii, IV
-        [4] = [4, 6], [6] = [4, 6],                        // dominant: V, vii°
+        [0] = [0, 2, 5],
+        [2] = [0, 2, 5],
+        [5] = [0, 2, 5], // tonic: I, iii, vi
+        [1] = [1, 3],
+        [3] = [1, 3],                        // subdominant: ii, IV
+        [4] = [4, 6],
+        [6] = [4, 6],                        // dominant: V, vii°
     };
 
     public override string Id => "substitute";
