@@ -53,21 +53,69 @@ public static class PlrGraphBuilder
             (path.CompoundDescription?.Length ?? 0) * 6.5,
         }.Max();
 
-    public static PlrGraphModel Build(ProgressionModel progression, ChordParser parser, ProgressionViewTarget? target = null)
+    /// <summary>
+    /// The text drawn in a chord's node: the symbol, plus the triad inference
+    /// read out of it (<c>D5/A → D</c>).
+    /// </summary>
+    public static string NodeLabel(string symbol, string? inferredTriad) =>
+        inferredTriad is null ? symbol : $"{symbol} → {inferredTriad}";
+
+    /// <summary>False for "false", "off", "no" or "0" (any case); inference is on otherwise, including when unset.</summary>
+    public static bool InferEnabled(string? value) =>
+        value?.Trim().ToLowerInvariant() is not ("false" or "off" or "no" or "0");
+
+    /// <param name="keyText">A key picked on the page; overrides <paramref name="songKey"/>. Ignored, and flagged, when it doesn't parse.</param>
+    /// <param name="songKey">The song's own key text ("F minor") when the chords are a song section.</param>
+    /// <param name="infer">Triad inference (D62) for chords without a major/minor triad; off reverts to skipping them.</param>
+    public static PlrGraphModel Build(
+        ProgressionModel progression, ChordParser parser, ChordGrammar grammar, ProgressionViewTarget? target = null,
+        string? keyText = null, string? songKey = null, bool infer = true)
     {
         ArgumentNullException.ThrowIfNull(progression);
         ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(grammar);
 
         var parsed = progression.Chords
             .Select(c => parser.TryParse(c, out var chord, out _) ? chord : null)
             .ToList();
 
-        // D48: every step is labeled with its shortest P/L/R word, not just single ops.
-        var paths = parsed.Zip(parsed.Skip(1), (a, b) => a is not null && b is not null ? NeoRiemannian.PathBetween(a, b) : null).ToList();
+        // A picked key wins over the song's; a bad one falls back rather than failing the page.
+        (int RootPc, bool IsMinor)? key = null;
+        string? keyOverride = null;
+        var keyInvalid = false;
+        var keySource = "picked";
+        if (!string.IsNullOrWhiteSpace(keyText))
+        {
+            if (ModalInterchange.TryParseKeyName(keyText, out var picked))
+            {
+                key = picked;
+                keyOverride = KeyName(picked);
+            }
+            else { keyInvalid = true; }
+        }
+        if (key is null && ModalInterchange.TryParseKeyName(songKey, out var fromSong))
+        {
+            key = fromSong;
+            keySource = "song key";
+        }
 
-        // One shared chord column, centered on the widest symbol, so every
+        // D62: each chord's triad is its own core, or one inferred from the context.
+        // With inference off, chords without a major/minor core get none, as before.
+        var inference = infer ? new TriadInference(grammar).Infer(parsed, key) : null;
+        var triads = parsed
+            .Select((c, i) => c is null ? null : inference is null ? NeoRiemannian.TriadCore(c) : inference.Readings[i]!.Triad)
+            .ToList();
+        var inferred = parsed
+            .Select((_, i) => inference?.Readings[i] is { Kind: TriadReadingKind.Inferred, Triad: { } t } ? t.ToSymbol() : null)
+            .ToList();
+        var labels = progression.Chords.Select((s, i) => NodeLabel(s, inferred[i])).ToList();
+
+        // D48: every step is labeled with its shortest P/L/R word, not just single ops.
+        var paths = triads.Zip(triads.Skip(1), (a, b) => a is not null && b is not null ? NeoRiemannian.PathBetween(a, b) : null).ToList();
+
+        // One shared chord column, centered on the widest label, so every
         // step arrow is a straight vertical line.
-        var widest = progression.Chords.Select(NodeWidth).DefaultIfEmpty(NodeWidth("")).Max();
+        var widest = labels.Select(NodeWidth).DefaultIfEmpty(NodeWidth("")).Max();
         var gutter = Math.Max(MinLabelGutter, paths.Select(LabelWidth).DefaultIfEmpty(0).Max() + 12);
         var chordX = Margin + gutter + (widest / 2);
         var neighborX = chordX + (widest / 2) + FanGap + (NeighborWidth / 2);
@@ -81,23 +129,25 @@ public static class PlrGraphBuilder
         {
             var symbol = progression.Chords[i];
             var y = firstY + (i * RowHeight);
-            var width = NodeWidth(symbol);
-            var chord = parsed[i];
+            var width = NodeWidth(labels[i]);
+            var triad = triads[i];
+            var reading = inference?.Readings[i];
 
             string? note = null;
-            if (chord is null) { note = "can't parse"; }
-            else if (NeoRiemannian.TriadCore(chord) is null) { note = "not major/minor"; }
-            chords.Add(new PlrChordNode(symbol, chordX, y, width, note));
+            if (parsed[i] is null) { note = "can't parse"; }
+            else if (reading is { Kind: TriadReadingKind.Ambiguous }) { note = "major or minor? not enough context"; }
+            else if (triad is null) { note = "not major/minor"; }
+            chords.Add(new PlrChordNode(symbol, chordX, y, width, note, inferred[i], Detail(reading)));
 
             var path = i < paths.Count ? paths[i] : null;
             var stepOp = path is { IsSingleOp: true } ? path.Word : null;
 
-            if (chord is not null && note is null)
+            if (triad is not null)
             {
                 for (var k = 0; k < FanOrder.Length; k++)
                 {
                     var op = FanOrder[k];
-                    var result = NeoRiemannian.Apply(chord, op)!;
+                    var result = NeoRiemannian.Apply(triad, op)!;
                     var ny = y + ((k - 1) * NeighborSpread);
                     neighbors.Add(new PlrNeighborNode(
                         i, op, result, neighborX, ny,
@@ -117,6 +167,52 @@ public static class PlrGraphBuilder
         var legendY = lastY + NeighborSpread + (NodeHeight / 2) + LegendTopGap + LegendLineHeight;
         var graphWidth = (int)Math.Ceiling(neighborX + (NeighborWidth / 2) + Margin);
         var height = (int)Math.Ceiling(legendY + (2 * LegendLineHeight) + Margin);
-        return new PlrGraphModel(progression.Name, target ?? ProgressionViewTarget.ForProgression(progression.Slug), Math.Max(MinWidth, graphWidth), height, legendY, chords, steps, neighbors);
+        var inferenceModel = new PlrInferenceModel(
+            infer, keyOverride, keyInvalid, string.IsNullOrWhiteSpace(songKey) ? null : songKey.Trim(),
+            inference is null ? string.Empty : KeyContext(inference.Key, keySource),
+            inference is null ? [] : Rows(inference));
+        return new PlrGraphModel(progression.Name, target ?? ProgressionViewTarget.ForProgression(progression.Slug), Math.Max(MinWidth, graphWidth), height, legendY, chords, steps, neighbors, inferenceModel);
     }
+
+    private static string KeyName((int RootPc, bool IsMinor) key) =>
+        new ModalGrid(key, [], []).KeyName;
+
+    private static string KeyContext(TriadKeyContext context, string source) => context switch
+    {
+        { IsGiven: true } => $"{context.Names[0]} ({source})",
+        { Keys.Count: 0 } => "none",
+        { Keys.Count: 1 } => $"{context.Names[0]} (inferred from the chords)",
+        _ => $"inferred from the chords; {context.Keys.Count} keys fit equally well ({string.Join(", ", context.Names)})",
+    };
+
+    /// <summary>The chords inference had to decide: the ones with no third, decided or not.</summary>
+    private static List<PlrInferenceRow> Rows(TriadInferenceResult inference) =>
+        [.. inference.Readings
+            .Select((r, i) => (Reading: r, Index: i))
+            .Where(x => x.Reading is { Kind: TriadReadingKind.Inferred or TriadReadingKind.Ambiguous })
+            .Select(x =>
+            {
+                var r = x.Reading!;
+                var a = r.Analysis;
+                var analysis = $"root {a.Root} · {a.QualityName} · pitch content {string.Join(" ", a.PitchContent)}"
+                    + (a.Bass is { } bass ? $" · bass {bass}" : string.Empty) + " · no third";
+                var candidates = r.Candidates
+                    .Select(c => new PlrCandidateRow(
+                        c.Triad.ToSymbol(), c.Score,
+                        c.Evidence.Count == 0 ? [$"nothing in the context supports {c.Third}"] : [.. c.Evidence.Select(e => $"{e.Description} (+{e.Weight:0.##})")],
+                        Chosen: r.Triad is { } t && t == c.Triad))
+                    .ToList();
+                return new PlrInferenceRow(x.Index, r.Chord.ToSymbol(), r.Triad?.ToSymbol(), analysis, candidates, r.Retained.IsEmpty ? null : r.Retained.Describe());
+            })];
+
+    /// <summary>Tooltip for a chord node whose triad inference had to decide.</summary>
+    private static string? Detail(TriadReading? reading) => reading switch
+    {
+        { Kind: TriadReadingKind.Inferred, Triad: { } triad } =>
+            $"Read as {triad.ToSymbol()}: {reading.Rationale()}."
+            + (reading.Retained.IsEmpty ? string.Empty : $" Kept beside the triad: {reading.Retained.Describe()}."),
+        { Kind: TriadReadingKind.Ambiguous } =>
+            $"No third, and the context doesn't favor {reading.Candidates[0].Triad.ToSymbol()} or {reading.Candidates[1].Triad.ToSymbol()}: {reading.Rationale()}.",
+        _ => null,
+    };
 }

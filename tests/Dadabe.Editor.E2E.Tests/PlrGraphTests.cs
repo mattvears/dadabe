@@ -39,6 +39,34 @@ public sealed class PlrGraphTests(EditorAppFixture app) : EditorPageTest(app)
     }
 
     [Fact]
+    public async Task Power_chords_are_read_as_triads_and_the_pickers_change_the_reading()
+    {
+        var slug = await TestData.CreateProgressionAsync(Http, "PLR Inference Test", ["D5/A", "Bm", "G"]);
+
+        await GotoAsync($"/progressions/{slug}/plr");
+        var svg = Page.Locator("#plr-page .plr-graph svg");
+
+        // Bm's F# makes D5/A a D chord; its neighbors and the inference panel follow.
+        Assert.Equal([" → D"], await svg.Locator(".plr-inferred-as").AllTextContentsAsync());
+        Assert.Equal(9, await svg.Locator(".plr-neighbor").CountAsync());
+        await Page.Locator(".plr-inferences .plr-inference-triad", new() { HasText = "D" }).WaitForAsync();
+
+        // The key of C outweighs Bm: D5/A becomes Dm.
+        await Page.Locator("#plr-key").SelectOptionAsync("C");
+        await Page.WaitForFunctionAsync("() => location.search.includes('key=C')");
+        await svg.Locator(".plr-inferred-as", new() { HasText = "Dm" }).WaitForAsync();
+
+        // Turning inference off keeps the picked key and drops D5/A's neighbors. Reload
+        // first: right after a swap, htmx may not have wired up the new select yet.
+        await GotoAsync($"/progressions/{slug}/plr?key=C");
+        await Page.Locator("#plr-infer").SelectOptionAsync("off");
+        await Page.WaitForFunctionAsync("() => location.search.includes('infer=off') && location.search.includes('key=C')");
+        await Page.Locator("#plr-page .plr-chord--inert").WaitForAsync();
+        Assert.Equal(0, await svg.Locator(".plr-inferred-as").CountAsync());
+        Assert.Equal(6, await svg.Locator(".plr-neighbor").CountAsync());
+    }
+
+    [Fact]
     public async Task Plr_page_loads_directly_by_url()
     {
         var slug = await TestData.CreateProgressionAsync(Http, "PLR Direct Test", ["C", "Am"]);

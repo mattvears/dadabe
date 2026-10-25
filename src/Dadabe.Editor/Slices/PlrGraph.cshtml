@@ -1,6 +1,7 @@
 @removeTagHelper *, *
 @inherits RazorSlices.RazorSlice<Dadabe.Editor.Slices.PlrGraphModel>
 @using System.Globalization
+@using Dadabe.Core.Transform
 @using Dadabe.Editor.Services
 @using Dadabe.Editor.Slices
 @{
@@ -28,7 +29,69 @@
         <code>LR</code> is L then R) and the triads it passes through on the way (C → G is LR via Em). A single-letter
         step lands on a highlighted neighbor, and the named compound moves (slide, nebenverwandt, hexatonic pole) are
         called out. <code>=</code> means both chords share a triad.
+        Chords with no third (power chords like <code>D5/A</code>, sus chords) are read as the major or minor triad the
+        key and neighboring chords point to (<code>D5/A → D</code> when they carry an F♯). The triad drives the PLR
+        moves; the power-chord shape and bass stay with the chord.
     </p>
+
+    @{ var inf = Model.Inference; }
+    <div class="plr-options">
+        <label for="plr-infer">Triad inference</label>
+        <select id="plr-infer" name="infer"
+                hx-get="@(Model.Target.ViewBase)/plr" hx-trigger="change" hx-include="#plr-key"
+                hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true">
+            @if (inf.Enabled)
+            {
+                <option value="" selected>On</option>
+                <option value="off">Off</option>
+            }
+            else
+            {
+                <option value="">On</option>
+                <option value="off" selected>Off</option>
+            }
+        </select>
+        @if (inf.Enabled)
+        {
+            <label for="plr-key">Key</label>
+            <select id="plr-key" name="key"
+                    hx-get="@(Model.Target.ViewBase)/plr" hx-trigger="change" hx-include="#plr-infer"
+                    hx-target="#main-content" hx-select="#page-body" hx-swap="innerHTML" hx-push-url="true">
+                @* RazorSlices writes boolean attributes verbatim (selected="False" still selects), so branch instead. *@
+                @{ var defaultLabel = inf.SongKey is { } songKey ? $"Song key ({songKey})" : "Inferred"; }
+                @if (inf.KeyOverride is null)
+                {
+                    <option value="" selected>@defaultLabel</option>
+                }
+                else
+                {
+                    <option value="">@defaultLabel</option>
+                }
+                @foreach (var k in ModalGridBuilder.KeyChoices)
+                {
+                    if (k == inf.KeyOverride)
+                    {
+                        <option value="@k" selected>@k</option>
+                    }
+                    else
+                    {
+                        <option value="@k">@k</option>
+                    }
+                }
+            </select>
+            <span class="form-hint plr-key-context">Key context: @inf.KeyContext</span>
+            @if (inf.KeyInvalid)
+            {
+                <span class="form-hint">Unrecognized key — ignored.</span>
+            }
+        }
+        else if (inf.KeyOverride is { } keptKey)
+        {
+            @* Keeps a picked key across turning inference off and back on. *@
+            <input type="hidden" id="plr-key" name="key" value="@keptKey" />
+        }
+    </div>
+
     <div class="plr-graph">
         <svg xmlns="http://www.w3.org/2000/svg" width="@Model.Width" height="@Model.Height"
              viewBox="0 0 @Model.Width @Model.Height" role="img" aria-label="PLR neighborhood of @Model.ProgressionName">
@@ -67,9 +130,20 @@
 
             @foreach (var c in Model.Chords)
             {
-                <g class="plr-chord @(c.Note is null ? "" : "plr-chord--inert")">
+                <g class="plr-chord @(c.Note is null ? "" : "plr-chord--inert") @(c.InferredTriad is null ? "" : "plr-chord--inferred")">
+                    @if (c.Detail is { } detail)
+                    {
+                        <title>@detail</title>
+                    }
                     <rect x="@F(c.X - c.Width / 2)" y="@F(c.Y - half)" width="@F(c.Width)" height="@F(PlrGraphBuilder.NodeHeight)" rx="6" />
-                    <text x="@F(c.X)" y="@F(c.Y + 5)" text-anchor="middle">@c.Symbol</text>
+                    @if (c.InferredTriad is { } triad)
+                    {
+                        @:<text x="@F(c.X)" y="@F(c.Y + 5)" text-anchor="middle">@c.Symbol<tspan class="plr-inferred-as"> → @triad</tspan></text>
+                    }
+                    else
+                    {
+                        @:<text x="@F(c.X)" y="@F(c.Y + 5)" text-anchor="middle">@c.Symbol</text>
+                    }
                     @if (c.Note is { } note)
                     {
                         @:<text class="plr-note" x="@F(c.X + c.Width / 2 + 10)" y="@F(c.Y + 4)">@note</text>
@@ -108,6 +182,51 @@
             }
         </svg>
     </div>
+
+    @if (inf.Enabled && inf.Rows.Count > 0)
+    {
+        <section class="plr-inferences">
+            <h5>Triad inference</h5>
+            <p class="form-hint">
+                Each chord below has no third. Its major and minor readings are scored on whether their third is in the
+                key (@inf.KeyContext), in the chords up to two either side, or in the chord's own bass. The higher one is
+                used if it leads by at least @TriadInference.MinMargin.ToString("0.#", CultureInfo.InvariantCulture).
+            </p>
+            @foreach (var row in inf.Rows)
+            {
+                <div class="plr-inference @(row.Triad is null ? "plr-inference--undecided" : "")">
+                    <div class="plr-inference-head">
+                        <strong>@row.Symbol</strong> <span class="form-hint">(chord @(row.Index + 1))</span>
+                        @if (row.Triad is { } t)
+                        {
+                            @:→ read as <strong class="plr-inference-triad">@t</strong>
+                        }
+                        else
+                        {
+                            @:→ <em>undecided</em>, left out of the graph
+                        }
+                    </div>
+                    <div class="plr-inference-analysis">@row.Analysis</div>
+                    <table class="plr-inference-candidates">
+                        <tbody>
+                            @foreach (var cand in row.Candidates)
+                            {
+                                <tr class="@(cand.Chosen ? "plr-candidate--chosen" : "")">
+                                    <th>@cand.Triad</th>
+                                    <td class="plr-candidate-score">@cand.Score.ToString("0.##", CultureInfo.InvariantCulture)</td>
+                                    <td>@string.Join("; ", cand.Evidence)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (row.Retained is { } kept)
+                    {
+                        <div class="plr-inference-retained">Kept with the chord, not moved by PLR: @kept</div>
+                    }
+                </div>
+            }
+        </section>
+    }
 </div>
 
 @{ WriteLiteral(Dadabe.Editor.PageShell.Footer); }

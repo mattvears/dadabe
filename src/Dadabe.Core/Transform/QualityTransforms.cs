@@ -163,11 +163,19 @@ public sealed class TritoneSubTransform : ITransformation
 }
 
 /// <summary>
-/// <c>plr</c> (D48): Neo-Riemannian P/L/R on bare major/minor triads only.
-/// Non-triads are skipped and reported (D53). Each operation is its own inverse.
+/// <c>plr</c> (D48): Neo-Riemannian P/L/R on major/minor triads. Each
+/// operation is its own inverse. Any other chord is skipped and reported
+/// (D53), unless triad inference (D62, on by default, <c>infer=false</c>
+/// turns it off) can read a triad out of it: <c>Cmaj7</c> acts as <c>C</c>,
+/// and <c>D5/A</c> acts as <c>D</c> or <c>Dm</c> when the key or neighboring
+/// chords say which third it implies. The result is the moved triad; the
+/// original's shape, extensions and bass are reported in the note, not carried
+/// over. Strict mode (D54) never infers.
 /// </summary>
-public sealed class PlrTransform : ITransformation
+public sealed class PlrTransform(ChordGrammar grammar) : ITransformation
 {
+    private readonly TriadInference _inference = new(grammar);
+
     public string Id => "plr";
     public string DisplayName => "Neo-Riemannian PLR";
     public bool IsInvertible => true;
@@ -191,23 +199,58 @@ public sealed class PlrTransform : ITransformation
 
         var notes = new List<TransformNote>();
         var results = new List<ChordSymbol>(chords.Count);
+        var readings = ReadTriads(chords, parameters);
 
         for (var i = 0; i < chords.Count; i++)
         {
             var chord = chords[i];
+            var source = chord;
             if (!ChordShapeGuards.IsBareTriad(chord))
             {
-                notes.Add(new TransformNote(i, "skipped", $"'{chord.ToSymbol()}' is not a bare triad — plr requires a plain major or minor triad."));
-                results.Add(chord);
-                continue;
+                if (readings?.Readings[i] is not { Triad: { } triad } reading)
+                {
+                    notes.Add(new TransformNote(i, "skipped", SkipReason(chord, readings?.Readings[i])));
+                    results.Add(chord);
+                    continue;
+                }
+
+                var kept = reading.Retained.IsEmpty ? string.Empty : $" Kept as metadata, not applied: {reading.Retained.Describe()}.";
+                notes.Add(reading.Kind == TriadReadingKind.Inferred
+                    ? new TransformNote(i, "inferred", $"'{chord.ToSymbol()}' has no third; read as {triad.ToSymbol()} because {reading.Rationale()}. {op} applied to {triad.ToSymbol()}.{kept}")
+                    : new TransformNote(i, "approximated", $"'{chord.ToSymbol()}' read as its triad {triad.ToSymbol()}; {op} applied to {triad.ToSymbol()}.{kept}"));
+                source = triad;
             }
 
-            results.Add(Step(chord, op, out var spellingNote));
+            results.Add(Step(source, op, out var spellingNote));
             if (spellingNote is not null) { notes.Add(new TransformNote(i, "respelled", spellingNote)); }
         }
 
         return new TransformResult(results.Select(c => c.ToSymbol()).ToArray(), notes, Invertible: true);
     }
+
+    /// <summary>
+    /// Triad readings for the whole progression (it's the context), or null
+    /// when inference is off, strict mode is on, or every chord is already a
+    /// bare triad. A <c>key</c> param counts as a given key.
+    /// </summary>
+    private TriadInferenceResult? ReadTriads(IReadOnlyList<ChordSymbol> chords, IReadOnlyDictionary<string, object> parameters)
+    {
+        if (TransformParams.GetBool(parameters, "infer") is false) { return null; }
+        if (TransformParams.GetString(parameters, "strictness") == "strict") { return null; }
+        if (chords.All(ChordShapeGuards.IsBareTriad)) { return null; }
+
+        (int RootPc, bool IsMinor)? key = ModalInterchange.TryParseKeyName(TransformParams.GetString(parameters, "key"), out var k) ? k : null;
+        return _inference.Infer(chords, key);
+    }
+
+    private static string SkipReason(ChordSymbol chord, TriadReading? reading) => reading?.Kind switch
+    {
+        TriadReadingKind.Ambiguous =>
+            $"'{chord.ToSymbol()}' has no third, and the key and neighboring chords don't say whether it implies {reading.Candidates[0].Triad.ToSymbol()} or {reading.Candidates[1].Triad.ToSymbol()} — plr needs a major or minor triad.",
+        TriadReadingKind.None =>
+            $"'{chord.ToSymbol()}' has no major or minor triad reading — plr requires a plain major or minor triad.",
+        _ => $"'{chord.ToSymbol()}' is not a bare triad — plr requires a plain major or minor triad.",
+    };
 
     /// <summary>
     /// One P, L or R on a bare major/minor triad, spelling the new root from

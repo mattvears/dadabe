@@ -9,6 +9,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **PLR on power chords and sus chords via contextual triad inference (D62,
+  `docs/v0.6.4/design-triad-inference.md`).** A chord with no third (`D5/A`, `Dsus4`,
+  `D7sus4`) is read as the major or minor triad its context implies: is the third in
+  the key, in the chords up to two either side, or in the chord's own bass. `D5/A`
+  before `Bm` reads as `D`. PLR then moves that triad, and the power-chord shape,
+  suspension, extensions and bass are kept as separate metadata rather than applied.
+  When the context doesn't decide, the chord is skipped as before.
+  - `plr` transform: new `infer` param, on by default (`plr:op=L;infer=false` turns it
+    off; strict mode never infers). Extended chords now act through their triad
+    (`Cmaj7` → `C`, note `approximated`); inferred ones get an `inferred` note with
+    the evidence. `PlrTransform` now takes the `ChordGrammar`.
+  - PLR graph: inferred chords draw as `D5/A → D` with neighbors from the inferred
+    triad. New "Triad inference" and "Key" pickers (`?infer=off`, `?key=`); section
+    views default to the song's key (`F minor` style text is understood). A panel lists
+    each inference's analysis, scored candidates, evidence and kept metadata.
+
 - **Editable chord lengths in the song editor.** The Length column is now a beats input:
   change it (or press Enter) and the slot's length saves immediately
   (`PUT /api/songs/{slug}/sections/{id}/slots/{index}/beats`, `SongService.SetSlotBeats`).

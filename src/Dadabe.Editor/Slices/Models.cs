@@ -213,10 +213,44 @@ public sealed record PlrGraphModel(
     double LegendY,
     IReadOnlyList<PlrChordNode> Chords,
     IReadOnlyList<PlrStepEdge> Steps,
-    IReadOnlyList<PlrNeighborNode> Neighbors);
+    IReadOnlyList<PlrNeighborNode> Neighbors,
+    PlrInferenceModel Inference);
 
-/// <summary>One chord of the progression. <see cref="Note"/> explains why it has no neighbors, when it has none.</summary>
-public sealed record PlrChordNode(string Symbol, double X, double Y, double Width, string? Note);
+/// <summary>
+/// One chord of the progression. <see cref="Note"/> explains why it has no
+/// neighbors, when it has none. <see cref="InferredTriad"/> is the triad
+/// inference (D62) read out of a chord with no third, which its neighbors and
+/// steps act on; <see cref="Detail"/> is the node's tooltip.
+/// </summary>
+public sealed record PlrChordNode(string Symbol, double X, double Y, double Width, string? Note, string? InferredTriad = null, string? Detail = null);
+
+/// <summary>
+/// Triad inference (D62) settings and results for the PLR page.
+/// <see cref="KeyOverride"/> is the key picked on the page (in the key
+/// picker's text form), <see cref="SongKey"/> the song's own key text when the
+/// view is of a song section, and <see cref="KeyContext"/> says which key the
+/// inference used and where it came from. <see cref="Rows"/> lists the chords
+/// that needed inference, decided or not.
+/// </summary>
+public sealed record PlrInferenceModel(
+    bool Enabled,
+    string? KeyOverride,
+    bool KeyInvalid,
+    string? SongKey,
+    string KeyContext,
+    IReadOnlyList<PlrInferenceRow> Rows);
+
+/// <summary>
+/// One chord inference looked at. <see cref="Triad"/> is null when the context
+/// didn't decide; <see cref="Analysis"/> is the chord as written (root, quality,
+/// pitch content, bass) and <see cref="Retained"/> what it keeps beside the triad.
+/// </summary>
+public sealed record PlrInferenceRow(
+    int Index, string Symbol, string? Triad, string Analysis,
+    IReadOnlyList<PlrCandidateRow> Candidates, string? Retained);
+
+/// <summary>One candidate triad with its score and the evidence for it.</summary>
+public sealed record PlrCandidateRow(string Triad, double Score, IReadOnlyList<string> Evidence, bool Chosen);
 
 /// <summary>
 /// Downward arrow from chord <see cref="From"/> to the next. <see cref="Path"/>

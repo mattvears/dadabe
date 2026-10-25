@@ -27,7 +27,7 @@ public class TransformGuardTests
     [InlineData("Csus4")]
     public void Plr_skips_thirdless_chords(string symbol)
     {
-        var transform = new PlrTransform();
+        var transform = new PlrTransform(Grammar);
         var chord = Parser.Parse(symbol);
         var result = transform.Apply([chord], new Dictionary<string, object> { ["op"] = "P" });
 

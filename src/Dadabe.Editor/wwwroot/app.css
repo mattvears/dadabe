@@ -259,6 +259,36 @@ code { font-family: ui-monospace, monospace; background: #f3f4f6; padding: 1px 5
 }
 .plr-graph .plr-neighbor--next rect, .plr-graph .plr-neighbor--next ellipse { fill: var(--plr-color); stroke-width: 2.5; }
 .plr-graph .plr-neighbor--next text { fill: #fff; font-weight: 700; }
+/* D62: a chord whose triad was inferred — dashed outline, triad in the brand colour. */
+.plr-graph .plr-chord--inferred rect { stroke-dasharray: 5 3; }
+.plr-graph .plr-inferred-as { font-weight: 400; fill: var(--wa-color-brand-on-quiet, #1d4ed8); }
+
+.plr-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
+.plr-options label:not(:first-child) { margin-left: 0.75rem; }
+.plr-options select {
+    font: inherit;
+    width: auto;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--wa-color-neutral-border-loud, #9ca3af);
+    background: var(--wa-color-surface-default, #fff);
+    color: var(--wa-color-text-normal, #111827);
+}
+.plr-inferences { margin-top: 1rem; max-width: 60rem; }
+.plr-inference {
+    border: 1px solid var(--wa-color-neutral-border-quiet, #e5e7eb);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.5rem;
+}
+.plr-inference--undecided { border-style: dashed; }
+.plr-inference-triad { color: var(--wa-color-brand-on-quiet, #1d4ed8); }
+.plr-inference-analysis, .plr-inference-retained { font-size: 0.85em; color: var(--wa-color-neutral-600, #4b5563); margin: 0.2rem 0; }
+.plr-inference-candidates { border-collapse: collapse; font-size: 0.85em; margin: 0.25rem 0; }
+.plr-inference-candidates th, .plr-inference-candidates td { padding: 0.15rem 0.5rem; text-align: left; vertical-align: top; text-transform: none; letter-spacing: normal; }
+.plr-inference-candidates th { width: 3em; }
+.plr-inference-candidates .plr-candidate-score { width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.plr-candidate--chosen th, .plr-candidate--chosen .plr-candidate-score { font-weight: 700; color: var(--wa-color-brand-on-quiet, #1d4ed8); }
 
 /* ── Progression graph views: shared header nav ── */
 .progression-view-nav { gap: 0.75rem; align-items: center; }

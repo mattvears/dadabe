@@ -82,6 +82,23 @@ public static class ModalInterchange
         key = (note.PitchClass.Value, isMinor);
         return true;
     }
+
+    /// <summary>
+    /// <see cref="TryParseKey"/>, also reading key names as people write them
+    /// in a song's <c>key</c> field: <c>F minor</c>, <c>Bb major</c>, <c>D min</c>.
+    /// </summary>
+    public static bool TryParseKeyName(string? text, out (int RootPc, bool IsMinor) key)
+    {
+        var trimmed = text?.Trim() ?? string.Empty;
+        foreach (var (word, suffix) in new[] { ("minor", "m"), ("min", "m"), ("major", ""), ("maj", "") })
+        {
+            if (trimmed.Length > word.Length && trimmed.EndsWith(word, StringComparison.OrdinalIgnoreCase))
+            {
+                return TryParseKey(trimmed[..^word.Length].TrimEnd() + suffix, out key);
+            }
+        }
+        return TryParseKey(trimmed, out key);
+    }
 }
 
 /// <summary>One mode's row of the grid. <see cref="IsHome"/> marks the key's own mode (ionian for major, aeolian for minor).</summary>

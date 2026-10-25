@@ -30,7 +30,7 @@ public sealed class TransformCatalog : IEnumerable<ITransformation>
         new QualityMapTransform(grammar),
         new ReduceTransform(),
         new TritoneSubTransform(grammar),
-        new PlrTransform(),
+        new PlrTransform(grammar),
         new DiatonicTransposeTransform(grammar),
         new ParallelModeTransform(grammar),
         new SubstituteTransform(grammar),

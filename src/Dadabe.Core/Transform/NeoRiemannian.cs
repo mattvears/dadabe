@@ -18,8 +18,6 @@ public static class NeoRiemannian
 {
     public static readonly ImmutableArray<string> Ops = ["P", "L", "R"];
 
-    private static readonly PlrTransform Transform = new();
-
     /// <summary>
     /// The named compound moves, each defined by one P/L/R word that spells
     /// it: Slide (C ↔ C♯m, shared third), Nebenverwandt (C ↔ Fm) and the
@@ -50,7 +48,8 @@ public static class NeoRiemannian
     public static string? Apply(ChordSymbol chord, string op)
     {
         if (TriadCore(chord) is not { } triad) { return null; }
-        return Transform.Apply([triad], new Dictionary<string, object> { ["op"] = op }).Chords[0];
+        if (!Ops.Contains(op)) { throw new ArgumentException("plr 'op' must be P, L, or R.", nameof(op)); }
+        return PlrTransform.Step(triad, op, out _).ToSymbol();
     }
 
     /// <summary>

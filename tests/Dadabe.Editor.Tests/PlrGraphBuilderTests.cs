@@ -6,10 +6,11 @@ namespace Dadabe.Editor.Tests;
 
 public class PlrGraphBuilderTests
 {
-    private static readonly ChordParser Parser = new(ChordGrammarLoader.Load(workingDirectory: null));
+    private static readonly ChordGrammar Grammar = ChordGrammarLoader.Load(workingDirectory: null);
+    private static readonly ChordParser Parser = new(Grammar);
 
     private static Slices.PlrGraphModel Build(params string[] chords) =>
-        PlrGraphBuilder.Build(new ProgressionModel("test", "Test", [.. chords], Tempo: null), Parser);
+        PlrGraphBuilder.Build(new ProgressionModel("test", "Test", [.. chords], Tempo: null), Parser, Grammar);
 
     [Fact]
     public void Each_major_or_minor_chord_gets_its_L_R_and_P_neighbors()
@@ -101,6 +102,101 @@ public class PlrGraphBuilderTests
         step.Path!.Word.Should().HaveLength(3);
         step.Path.Compound.Should().Be("S");
         step.Op.Should().BeNull();
+    }
+
+    private static Slices.PlrGraphModel BuildWith(string? keyText, string? songKey, bool infer, params string[] chords) =>
+        PlrGraphBuilder.Build(new ProgressionModel("test", "Test", [.. chords], Tempo: null), Parser, Grammar, keyText: keyText, songKey: songKey, infer: infer);
+
+    [Fact]
+    public void A_power_chord_gets_neighbors_through_its_inferred_triad()
+    {
+        var graph = Build("D5/A", "Bm", "G", "A");
+
+        graph.Chords[0].InferredTriad.Should().Be("D");
+        graph.Chords[0].Note.Should().BeNull();
+        graph.Chords[0].Detail.Should().Contain("F# sounds in Bm");
+        graph.Neighbors.Where(n => n.ChordIndex == 0).Select(n => (n.Op, n.Symbol))
+            .Should().Equal(("L", "F#m"), ("R", "Bm"), ("P", "Dm"));
+        graph.Steps[0].Op.Should().Be("R");
+    }
+
+    [Fact]
+    public void The_inference_panel_shows_analysis_candidates_and_kept_metadata()
+    {
+        var inference = Build("D5/A", "Bm", "G", "A").Inference;
+
+        inference.Enabled.Should().BeTrue();
+        inference.KeyContext.Should().Contain("inferred from the chords");
+        var row = inference.Rows.Should().ContainSingle().Subject;
+        row.Symbol.Should().Be("D5/A");
+        row.Triad.Should().Be("D");
+        row.Analysis.Should().Contain("power chord (5)").And.Contain("bass A");
+        row.Candidates.Select(c => (c.Triad, c.Chosen)).Should().Equal(("D", true), ("Dm", false));
+        row.Retained.Should().Be("power-chord voicing (5), bass A");
+    }
+
+    [Fact]
+    public void The_song_key_is_the_default_context_and_a_picked_key_overrides_it()
+    {
+        BuildWith(null, "C major", true, "D5").Chords[0].InferredTriad.Should().Be("Dm");
+        BuildWith(null, "C major", true, "D5").Inference.KeyContext.Should().Be("C (song key)");
+
+        var picked = BuildWith("G", "C major", true, "D5");
+        picked.Chords[0].InferredTriad.Should().Be("D");
+        picked.Inference.KeyOverride.Should().Be("G");
+        picked.Inference.KeyContext.Should().Be("G (picked)");
+    }
+
+    [Fact]
+    public void An_unrecognized_key_is_flagged_and_ignored()
+    {
+        var graph = BuildWith("H#", "C", true, "D5");
+
+        graph.Inference.KeyInvalid.Should().BeTrue();
+        graph.Chords[0].InferredTriad.Should().Be("Dm");
+    }
+
+    [Fact]
+    public void A_power_chord_without_context_is_undecided()
+    {
+        var graph = Build("D5");
+
+        graph.Chords[0].InferredTriad.Should().BeNull();
+        graph.Chords[0].Note.Should().Be("major or minor? not enough context");
+        graph.Neighbors.Should().BeEmpty();
+        graph.Inference.Rows.Single().Triad.Should().BeNull();
+    }
+
+    [Fact]
+    public void With_inference_off_power_chords_have_no_neighbors_as_before()
+    {
+        var graph = BuildWith(null, null, false, "D5/A", "Bm", "G");
+
+        graph.Chords[0].Note.Should().Be("not major/minor");
+        graph.Chords[0].InferredTriad.Should().BeNull();
+        graph.Neighbors.Should().NotContain(n => n.ChordIndex == 0);
+        graph.Inference.Enabled.Should().BeFalse();
+        graph.Inference.Rows.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("on", true)]
+    [InlineData("off", false)]
+    [InlineData("false", false)]
+    [InlineData("0", false)]
+    public void The_infer_query_value_turns_inference_off_only_when_asked(string? value, bool expected)
+    {
+        PlrGraphBuilder.InferEnabled(value).Should().Be(expected);
+    }
+
+    [Fact]
+    public void An_inferred_label_widens_the_chord_node()
+    {
+        var graph = Build("D5/A", "Bm", "G");
+
+        graph.Chords[0].Width.Should().Be(PlrGraphBuilder.NodeWidth("D5/A → D"));
     }
 
     [Fact]

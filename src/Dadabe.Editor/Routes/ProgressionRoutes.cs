@@ -25,12 +25,13 @@ public static class ProgressionRoutes
                 : Results.RazorSlice<ProgressionsForm, ProgressionModel?>(model);
         });
 
-        app.MapGet("/progressions/{slug}/plr", (string slug, ProgressionService svc, [FromServices] ChordParser parser) =>
+        app.MapGet("/progressions/{slug}/plr", (string slug, string? key, string? infer, ProgressionService svc, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
         {
             var model = svc.Get(slug);
             return model is null
                 ? Results.NotFound()
-                : Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(model, parser));
+                : Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(
+                    model, parser, catalogs.ChordGrammar, keyText: key, infer: PlrGraphBuilder.InferEnabled(infer)));
         });
 
         app.MapGet("/progressions/{slug}/modes", (string slug, string? key, ProgressionService svc, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
@@ -50,9 +51,11 @@ public static class ProgressionRoutes
         });
 
         // The same three views over a song section's chords, without saving it as a progression.
-        app.MapGet("/songs/{slug}/sections/{id}/plr", (string slug, string id, SongService songs, [FromServices] ChordParser parser) =>
-            SectionView(songs, slug, id, (p, target) =>
-                Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(p, parser, target))));
+        // The song's key is the PLR page's default key context for triad inference (D62).
+        app.MapGet("/songs/{slug}/sections/{id}/plr", (string slug, string id, string? key, string? infer, SongService songs, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
+            SectionView(songs, slug, id, (song, p, target) =>
+                Results.RazorSlice<PlrGraph, PlrGraphModel>(PlrGraphBuilder.Build(
+                    p, parser, catalogs.ChordGrammar, target, keyText: key, songKey: song.Key, infer: PlrGraphBuilder.InferEnabled(infer)))));
 
         app.MapGet("/songs/{slug}/sections/{id}/modes", (string slug, string id, string? key, SongService songs, [FromServices] ChordParser parser, [FromServices] Catalogs catalogs) =>
             SectionView(songs, slug, id, (p, target) =>
@@ -98,11 +101,14 @@ public static class ProgressionRoutes
         });
     }
 
-    private static IResult SectionView(SongService songs, string slug, string id, Func<ProgressionModel, ProgressionViewTarget, IResult> render)
+    private static IResult SectionView(SongService songs, string slug, string id, Func<ProgressionModel, ProgressionViewTarget, IResult> render) =>
+        SectionView(songs, slug, id, (_, p, target) => render(p, target));
+
+    private static IResult SectionView(SongService songs, string slug, string id, Func<SongModel, ProgressionModel, ProgressionViewTarget, IResult> render)
     {
         var (song, section) = songs.FindSection(slug, id);
         return song is null || section is null
             ? Results.NotFound()
-            : render(SongService.SectionAsProgression(song, section), ProgressionViewTarget.ForSection(slug, id, song.Name));
+            : render(song, SongService.SectionAsProgression(song, section), ProgressionViewTarget.ForSection(slug, id, song.Name));
     }
 }
