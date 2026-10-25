@@ -131,18 +131,16 @@ of what makes progression content "interesting" for testing:
 
 ### 3. Prediction: progressions as weighting context, gated by entropy and key success
 
-`NextChordPredictor.Predict` (`src/Dadabe.Core/Chord/NextChordPredictor.cs:27`)
-only applies context weighting when `context is { Count: > 0 }` **and**
-`KeyInference.InferKey` succeeds (`NextChordPredictor.cs:43-46`). When it
-succeeds, each raw candidate is multiplied by 1.4 (Diatonic), 1.0
-(ValidNonDiatonic), or 0.7 (Unrelated) before the softmax
-(`NextChordPredictor.cs:52-57`). This means **two categories of progression
-context are functionally distinct and both need coverage**: (a) progressions
-that successfully infer a key (changing the output distribution) and (b)
-progressions that are too short, too ambiguous, or too chromatic to infer one
-(falling back to context-free scoring). `entropy` further reshapes the
-distribution via temperature scaling (`NextChordPredictor.cs:39-40,72-73`,
-clamped to `[0.01, 10.0]`), so combining varied progression context with varied
+`NextChordPredictor.Predict` (`src/Dadabe.Core/Chord/NextChordPredictor.cs`)
+reads the current chord in every key where it plays a role (D61). When context
+is non-empty, each key hypothesis is weighted by how well the context fits that
+key (`exp(8·(fit − 1))`, recency-weighted, tonic bonus). **Progression context
+matters in degrees, not as an on/off switch**: a diatonic progression collapses
+the prediction onto one key (D after G–C–Em → G at ~60%). An ambiguous
+progression (G–D, which fits both G and D major) keeps several keys alive. A
+chromatic one weights every key down roughly evenly, leaving the context-free
+ranking. `entropy` further reshapes the distribution as a softmax temperature
+(clamped to `[0.01, 10.0]`), so combining varied progression context with varied
 entropy values multiplies the interesting state space.
 
 `PredictCommand.Run` (`src/Dadabe.Cli/Commands/PredictCommand.cs:53-62`) parses

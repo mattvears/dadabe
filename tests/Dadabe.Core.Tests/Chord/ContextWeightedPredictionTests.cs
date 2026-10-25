@@ -25,28 +25,51 @@ public class ContextWeightedPredictionTests
     {
         var spec = Spec("Dm7");
         var context = new[] { Spec("Cmaj7"), Spec("Am7") }.ToList();
-        var results = NextChordPredictor.Predict(spec, 10, 0.5, context);
+        // Probabilities are over the full candidate set; topN only truncates it.
+        var results = NextChordPredictor.Predict(spec, int.MaxValue, 0.5, context);
         results.Sum(c => c.Probability).Should().BeApproximately(1.0, precision: 0.01);
     }
 
     [Fact]
     public void C_major_context_boosts_diatonic_candidates_over_non_diatonic()
     {
-        // For Cmaj7, the M7 prediction table includes G7 (V7, diatonic in C major)
-        // and Bbmaj7 (bVIImaj7, NOT diatonic in C major).
-        // With C major context and low entropy, G7 should outscore Bbmaj7.
+        // From Cmaj7, G7 (V7 in C major) and Bbmaj7 (bVIImaj7, borrowed) are both
+        // reachable. With a C major context, the diatonic V7 should outscore it.
         var spec = Spec("Cmaj7");
         var context = new[] { Spec("Fmaj7"), Spec("Dm7"), Spec("Cmaj7") }.ToList();
-        var results = NextChordPredictor.Predict(spec, 10, entropy: 0.2, context);
+        var results = NextChordPredictor.Predict(spec, 50, entropy: 0.2, context);
 
         var g7 = results.FirstOrDefault(c => c.Symbol == "G7");
-        var bbm7 = results.FirstOrDefault(c => c.Symbol == "Bbmaj7");
+        var bbmaj7 = results.FirstOrDefault(c => c.Symbol == "Bbmaj7");
 
         g7.Should().NotBeNull("G7 is V7 in C major and should appear in predictions for Cmaj7");
-        bbm7.Should().NotBeNull("Bbmaj7 is bVIImaj7 and should appear in predictions for Cmaj7");
+        bbmaj7.Should().NotBeNull("Bbmaj7 is bVIImaj7 and should appear in predictions for Cmaj7");
+        g7!.Probability.Should().BeGreaterThan(bbmaj7!.Probability);
+    }
 
-        // With C major context, G7 (diatonic) should score higher than Bbmaj7 (non-diatonic).
-        g7!.Probability.Should().BeGreaterThan(bbm7!.Probability);
+    [Fact]
+    public void Key_context_decides_whether_D_resolves_as_V_or_moves_on_as_I()
+    {
+        // G major context: D is V, so the V → I resolution to G dominates.
+        var inG = NextChordPredictor.Predict(Spec("D"), 5, 0.5, [Spec("G"), Spec("C"), Spec("Em")]);
+        inG[0].Symbol.Should().Be("G");
+        inG[0].Reason.Should().Be("V → I in G major");
+
+        // D major context including A: D is I, so A (V) and G (IV) are both live.
+        var inD = NextChordPredictor.Predict(Spec("D"), 3, 0.5, [Spec("D"), Spec("Em"), Spec("A")]);
+        inD.Select(c => c.Symbol).Should().Contain(["A", "G"]);
+    }
+
+    [Fact]
+    public void Context_is_weighted_toward_later_chords()
+    {
+        // Same chords, different order: the context that ends in G major
+        // material should rank G higher than the one that ends in D major material.
+        var endsInG = NextChordPredictor.Predict(Spec("D"), 50, 0.5, [Spec("A"), Spec("E"), Spec("G"), Spec("C")]);
+        var endsInA = NextChordPredictor.Predict(Spec("D"), 50, 0.5, [Spec("G"), Spec("C"), Spec("A"), Spec("E")]);
+
+        double P(IReadOnlyList<NextChordCandidate> r, string s) => r.First(c => c.Symbol == s).Probability;
+        P(endsInG, "G").Should().BeGreaterThan(P(endsInA, "G"));
     }
 
     [Fact]

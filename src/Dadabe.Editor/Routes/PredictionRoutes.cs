@@ -102,7 +102,7 @@ public static class PredictionRoutes
             var filtered = ApplyFilters(candidates, model.Filters);
 
             var results = filtered
-                .Select(c => new PredictionCandidate(c.Symbol, c.Probability))
+                .Select(c => new PredictionCandidate(c.Symbol, c.Probability, c.Reason))
                 .ToList();
 
             var tuningNames = catalogs.Tunings.All

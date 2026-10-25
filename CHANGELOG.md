@@ -152,6 +152,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Next-chord prediction reads the chord in every key it belongs to (D61,
+  `docs/v0.6.4/design.md`).** `NextChordPredictor` no longer assumes the input is the
+  tonic or draws from a fixed 5–7 entry table. `D` is read as I of D, V of G, IV of A,
+  III of B minor and so on, each reading contributes its key's transitions, and each
+  target expands into grammar-supported variants (7, maj7, sus, add9, 5, m7, m7b5, …).
+  Asking for 50 candidates now returns 50 (was 7 for `D`). Without context `D → G`
+  leads (V → I in G as well as I → IV in D), with `A` second. The input chord's
+  colour carries over (7ths → 7ths, power chords → power chords). Context now weights
+  each key reading by fit instead of a ×1.4/×1.0/×0.7 multiplier on one inferred key.
+  Each candidate carries its strongest reading (`V → I in G major`), emitted as the
+  `predict` result's `reasons` and shown in the Editor's Predictions table. Probabilities
+  are over the full candidate set, so a top-N slice sums to ≤ 1.
+
 - **Song slot durations are in beats, not bars.** `bars` was an integer clamped to ≥ 1, so a
   chord shorter than a bar (two beats of G7 in 4/4) couldn't be stored. Slots now store
   `beats` (≥ 1), and songs gain an optional `beatsPerBar` (default 4; "Beats per bar" in
@@ -172,6 +185,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and never seeded.
 
 ### Fixed
+
+- **Predicted chords were always spelled with flats.** The iii of D came out as `Gbm`
+  and the vi of E as `Dbm`. Prediction roots are now spelled in key (`F#m`, `C#m`) and
+  follow the input's accidental direction (`C#` predicts `G#`, `Db` predicts `Ab`) (D61).
 
 - **Comfort scores ranked an easy barre below an awkward straddled shape (D60).** A full
   barre G `[3 5 5 4 3 3]` scored 0.535 while G#dim `[7 5 6 7 0 x]` scored 0.733. D54's

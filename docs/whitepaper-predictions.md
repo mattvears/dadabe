@@ -49,8 +49,8 @@ The result is wrapped in the shared envelope (`tool`, `version`, `schemaVersion
 - `results` (required): array of `{ chord, score, reasons? }`
   - `score`: number `0..1` — "normalised … higher = more likely"
     (`schemas/prediction-result.schema.json:6,29`)
-  - `reasons`: optional string array — **schema allows it, but the current
-    code never populates it** (see §3.2) — worth fixturing both ways
+  - `reasons`: optional string array — populated since D61 with one entry,
+    the candidate's strongest key reading (see §3.2)
 - `metadata` (optional, but if present `additionalProperties: false`):
   - `contextUsed.chords` (required if `contextUsed` present) + optional
     `tempo: integer ≥ 1` (`schemas/prediction-result.schema.json:38-46`)
@@ -91,46 +91,45 @@ is entirely optional, so a minimal valid result can omit it altogether.
 
 - `topN <= 0` short-circuits to an **empty list** — a legitimate, schema-valid
   "no results" shape (`NextChordPredictor.cs:33`).
-- Candidates come from a **per-quality-family lookup table**
-  `GetProgressions` (`NextChordPredictor.cs:99-181`), keyed by
-  `ClassifyQuality` (`NextChordPredictor.cs:183-195`). Each family has a fixed,
-  small candidate set (5–7 entries) with hand-tuned raw scores — e.g. Major
-  yields `IV (3.0)`, `V (2.5)`, `vi (2.0)`, `ii (2.0)`, `bVII (1.5)`, `iii
-  (1.0)`, `Imaj7 (1.0)` (`NextChordPredictor.cs:102-111`). **This means the
-  candidate set for a given root+family is deterministic** — great for
-  asserting exact symbols/ordering in fixtures.
-- `entropy` is clamped to `[0.01, 10.0]` and used as a softmax temperature
-  divisor *before* context weighting (`NextChordPredictor.cs:39-40,72-73`).
-  Low entropy → sharply peaked distribution (top candidate dominates); high
-  entropy → flat distribution. The CLI test
-  `tests/Dadabe.Cli.Tests/PredictCommandTests.cs:148-159` asserts
-  `lowTop > highTop` for `0.01` vs `10.0` — fixtures at both extremes plus a
-  mid value (e.g. `0.5`, the default) are the minimum spread worth encoding.
-- **Context weighting (D33)** only kicks in when `context is { Count: > 0 }`
-  *and* `KeyInference.InferKey` succeeds (`NextChordPredictor.cs:43-46`).
-  `InferKey` requires ≥ 50% of context chords' roots to be diatonic to the
-  best-scoring key, with **recency weighting** (`weight = 1 + 0.2 *
-  distFromEnd`) — later chords count more
-  (`src/Dadabe.Core/Chord/KeyInference.cs:46-50,57-69`). A 1-chord context, a
-  context that fails the 50% threshold, and a context that passes are three
-  distinct code paths worth fixturing.
-- When key inference succeeds, each raw candidate is reclassified via
-  `KeyInference.Classify` into `Diatonic` (×1.4), `ValidNonDiatonic` (×1.0), or
-  `Unrelated` (×0.7) (`NextChordPredictor.cs:51-57`,
-  `KeyInference.cs:195-200`). `ValidNonDiatonic` covers tritone subs (interval
-  6), chromatic mediants (3/4), chromatic approach (1/11), borrowed
-  parallel-mode chords, and secondary dominants resolving by P5
-  (`KeyInference.cs:151-171`) — each is a distinct harmonic-relationship
-  category a "rich" context fixture could be designed to trigger.
-- Final scores are produced by a **softmax** (`Softmax`,
-  `NextChordPredictor.cs:75-82`) and rounded to 4 decimals
-  (`NextChordPredictor.cs:66`); `ContextWeightedPredictionTests.cs:24-30`
-  asserts they sum to ≈ 1.0.
-- **`reasons` is never populated** by the predictor or the command — DTO
-  always passes `Reasons: null` (`PredictCommand.cs:72`). Schema-valid result
-  fixtures should mostly omit `reasons`, but one fixture *with* `reasons`
-  populated (hand-authored) is valuable to prove the schema/UI tolerate it for
-  a future feature.
+- Candidates come from the **key-hypothesis model (D61,
+  `docs/v0.6.4/design.md`)**. The input chord is *not* assumed to be the tonic:
+  every major/minor key in which it plays a recognised role (diatonic degree,
+  borrowed chord, or secondary dominant) is a hypothesis. `D` is I of D, V of
+  G, IV of A, III of B minor, VII of E minor, and so on. Each hypothesis is
+  weighted by a per-role prior, contributes its key's degree-to-degree
+  transition table, and each target degree expands into quality variants
+  (triad, 7th, sus, add9, power chord, …). Contributions are summed per
+  `(root pitch class, suffix)`, so a typical input yields well over 50
+  distinct candidates. Without context, `D`'s top two are `G` (V → I in G /
+  I → IV in D) and `A` (I → V in D / IV → I in A).
+- **Colour bias**: a 7th-chord input favours 7th-chord candidates (×2.2), a
+  power chord favours power chords (×5), and sus/add input favours sus/add
+  colour (×1.6). The input chord itself (same root and pitch-class set) is
+  never a candidate.
+- **Spelling** follows the key: degrees are letter-walked from the tonic
+  (`F#m` in D, never `Gbm`), and the input's own spelling is preserved (`C#`
+  gives F# major, not Gb). Merged candidates are flipped to the accidental
+  direction of the input + context roots.
+- `entropy` is clamped to `[0.01, 10.0]` and is a softmax temperature over the
+  log of each candidate's summed mass: `1.0` returns the model's own
+  distribution, lower sharpens, higher flattens. The CLI test
+  `tests/Dadabe.Cli.Tests/PredictCommandTests.cs` asserts `lowTop > highTop`
+  for `0.01` vs `10.0`. Fixtures at both extremes plus a mid value (e.g.
+  `0.5`, the default) are the minimum spread worth encoding.
+- **Context weighting (D33, reworked by D61)**: when `context` is non-empty,
+  each key hypothesis is multiplied by `exp(8·(fit − 1))`. `fit` is the
+  recency-weighted fraction of context chords that sit in that key (diatonic
+  = 1, borrowed/secondary = 0.5; later chords count more), plus 0.1 when the
+  context opens or closes on the tonic. Context no longer has an on/off
+  threshold. A chromatic context simply weights every key down evenly, which
+  leaves the context-free ranking roughly intact.
+- Probabilities are over the **full** candidate set and rounded to 4
+  decimals. `topN` truncates, so a top-10 slice sums to less than 1.
+  `ContextWeightedPredictionTests` asserts the untruncated sum ≈ 1.0.
+- **`reasons`** carries one string per candidate: its strongest single
+  reading, e.g. `"V → I in G major"` (`NextChordCandidate.Reason`, mapped by
+  `PredictCommand`). The Editor's Predictions table shows it in a "Reading"
+  column.
 
 ### 3.3 Filters — three live paths, three deferred
 
@@ -184,17 +183,16 @@ lookup).
 Vary along these independent dimensions and combine them — the cross-product
 is what actually stresses the schema *and* the code's branch points:
 
-1. **Chord quality family** (drives the candidate table,
-   `NextChordPredictor.cs:99-181`/`ClassifyQuality`): cover at least one
+1. **Chord shape** (drives which key roles the input can play and the colour
+   bias, `NextChordPredictor.RoleFit`/`ColourBias`): cover at least one
    exemplar per family — `Major` (`C`, `6`), `Maj7` (`Cmaj7`, `Cmaj9`),
    `Minor` (`Am`, `Am6`), `M7` (`Am7`, `AmMaj7`), `Dominant` (`G7`, `G9`),
    `Diminished` (`Bdim`, `Bdim7`, `Bm7b5`), `Augmented` (`Caug`), `Sus`
-   (`Csus4`, `Dsus2`). Each family yields a *different, deterministic* raw
-   candidate set — perfect for golden-file assertions.
+   (`Csus4`, `Dsus2`). Output is deterministic, but the candidate list is long
+   (50+), so assert on rank relations and the top few, not the whole list.
 2. **Root/key spread**: don't cluster everything around C — use roots with
-   accidentals (`F#`, `Bb`, `Eb`, `Db`) to exercise `PcName` mapping
-   (`NextChordPredictor.cs:197-212`) and root parsing in `KeyInference`
-   (`KeyInference.cs:173-192`).
+   accidentals (`F#`, `Bb`, `Eb`, `Db`) to exercise key-aware spelling
+   (`SpellTonic`/`SpellDegree`/`MatchAccidentals`).
 3. **Context: absent vs. present vs. inference-failing**:
    - no `context` key at all (the common case — also the only way to get
      `metadata: null`/omitted when there are no filters either);
@@ -217,10 +215,8 @@ is what actually stresses the schema *and* the code's branch points:
    Also test **omitting** `entropy` so the CLI's `--entropy` default applies.
 5. **`maxResults` edge values**: `1` (single-candidate result — degenerate
    softmax, sum-to-one trivially satisfied), schema minimum; a mid value like
-   `5`–`10`; the schema maximum `50` (likely exceeds the family's raw
-   candidate count of 5–7, so the result naturally truncates to however many
-   unique symbols `BuildCandidates` produced — a good "fewer results than
-   requested" case, `NextChordPredictor.cs:84-96`); and **omitted** (defaults
+   `5`–`10`; the schema maximum `50` (always filled: the D61 model yields
+   more than 50 candidates for every chord shape); and **omitted** (defaults
    to `10`, `PredictCommand.cs:49`).
 6. **Filters — type, combination, and elimination behaviour**:
    - no `filters` key (→ `metadata` omitted unless context present);
@@ -239,11 +235,10 @@ is what actually stresses the schema *and* the code's branch points:
 7. **Edge/degenerate result shapes** (for *result* fixtures, hand-authored or
    captured): `results: []` (all filtered out, or `maxResults: 0`/negative
    passed through to `topN <= 0`); a single-element `results`; results
-   containing **tied scores** (possible when two raw-score candidates collapse
-   to the same symbol via `seen.Add` dedup, or when extreme entropy flattens
-   the softmax to near-equal values — `NextChordPredictor.cs:93,75-82`); a
-   result with `reasons` populated on some/all candidates (schema-legal,
-   currently code-silent — proves forward compatibility).
+   containing **tied scores** (common in the long tail at 4-decimal rounding,
+   or when extreme entropy flattens the softmax; ties order by symbol); a
+   result with `reasons` omitted on some candidates (schema-legal, though the
+   code always emits one).
 8. **Envelope-level variations**: confirm `warnings: []` vs. non-empty;
    confirm `metadata` is entirely absent for the simplest `{ "chord": "C" }`
    request (no context, no filters) — this is the minimal valid result and
@@ -261,13 +256,13 @@ default entropy/topN.
 ```
 
 Expected result shape highlights: `data.metadata` absent;
-`data.results` has up to 10 entries drawn from the `Maj7` family table
-(`NextChordPredictor.cs:112-120`) — e.g. `Fmaj7`, `G7`, `Dm7`, `Am7`, `Em7`,
-`Bbmaj7` — each `score` in `[0,1]`, summing to ≈ 1.0.
+`data.results` has 10 entries led by `G7`, `G`, `Am7`, `D7`, `F`, `Fmaj7`
+(Cmaj7 read as I of C and IV of G). Each `score` is in `[0,1]`, and the top-10
+slice sums to less than 1.
 
 ### 5.2 Context present, key inference succeeds, low entropy, compound filter
 
-Exercises: `contextUsed` echo, diatonic-vs-non-diatonic weighting (×1.4 boost),
+Exercises: `contextUsed` echo, key-fit weighting of key hypotheses (D61),
 sharply peaked low-entropy distribution, an implemented + a deferred filter
 together.
 

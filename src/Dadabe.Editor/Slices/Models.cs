@@ -40,7 +40,7 @@ public sealed record VoicingFragmentRow(
     int ComfortPct,
     string InversionLabel);
 
-public sealed record PredictionCandidate(string Chord, double Score);
+public sealed record PredictionCandidate(string Chord, double Score, string? Reason = null);
 
 public sealed record ReferenceIndexModel(
     string Tab,

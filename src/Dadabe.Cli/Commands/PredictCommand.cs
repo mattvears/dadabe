@@ -69,7 +69,7 @@ public static class PredictCommand
 
         // 5. Map candidates → DTOs.
         var results = filtered
-            .Select(c => new PredictionCandidateDto(c.Symbol, c.Probability, Reasons: null))
+            .Select(c => new PredictionCandidateDto(c.Symbol, c.Probability, Reasons: c.Reason is null ? null : [c.Reason]))
             .ToList();
 
         // 6. Build metadata.

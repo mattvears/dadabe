@@ -61,6 +61,7 @@
       <thead>
         <tr>
           <th style="width:100px">Chord</th>
+          <th>Reading</th>
           <th>Probability</th>
           <th style="width:60px;text-align:right">Score</th>
         </tr>
@@ -78,6 +79,7 @@
               onclick="window.selectChordRow(this)"
               style="cursor:pointer">
             <td><code>@r.Chord</code></td>
+            <td style="font-size:0.85rem;color:#6b7280">@r.Reason</td>
             <td>
               <div class="prob-cell">
                 <div class="prob-bar" style="width:@(barW)px"></div>
