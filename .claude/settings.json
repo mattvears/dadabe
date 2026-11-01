@@ -19,7 +19,8 @@
       "Bash(powershell *)",
       "Bash(python3 -c ' *)",
       "Bash(dotnet build *)",
-      "Bash(dotnet test *)"
+      "Bash(dotnet test *)",
+      "Bash(dotnet format --verify-no-changes *)"
     ]
   }
 }

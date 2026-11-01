@@ -4,7 +4,7 @@
       "Bash(dotnet *)",
       "Skill(remember)",
       "Skill(remember:*)",
-      "Bash(ls c:/dadabe_out 2>/dev/null && echo \"EXISTS\" || echo \"DOES NOT EXIST\")v",
+      "Bash(ls c:/dadabe_out 2>/dev/null && echo \"EXISTS\" || echo \"DOES NOT EXIST\")",
       "Read(//c/dadabe_out/**)",
       "Bash(rm -rf /c/dadabe_out)",
       "Bash(mkdir /c/dadabe_out)",
@@ -16,7 +16,8 @@
       "Bash(curl *)",
       "Bash(rtk *)",
       "Bash(cd *)",
-      "Bash(powershell *)"
+      "Bash(powershell *)",
+      "Bash(python3 *)"
     ]
   }
 }
